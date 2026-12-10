@@ -8,8 +8,9 @@ Tested with pi 1.9.0 (2026-12-10).
 | Key | Does |
 | --- | --- |
 | `shift+←/→/↑/↓` | Extend the selection |
-| `shift+alt+←/→` | Extend by word |
-| `shift+home/end` | Extend to line start/end |
+| `shift+option+←/→` | Extend by word |
+| `shift+option+↑/↓` | Extend to paragraph start/end (macOS rule) |
+| `shift+home/end`, `shift+cmd+←/→` | Extend to line start/end |
 | `ctrl+shift+a` | Select all (`ctrl+a` stays "line start") |
 | mouse drag in the box | Select; copied on release |
 | double / triple click | Select word (pi's own word rule: paths, `a-b`, `a.b` stay whole) / line |
@@ -23,6 +24,7 @@ Tested with pi 1.9.0 (2026-12-10).
 | `ctrl+z` | Undo (replaces pi's suspend; `ctrl+-` still undoes too) |
 | `ctrl+shift+z` | Redo |
 
+Word and paragraph moves use option, as in macOS: `ctrl+arrows` belong to macOS Spaces.
 `ctrl+shift+*` keys need the kitty keyboard protocol (Ghostty, kitty, WezTerm, recent iTerm2).
 Paste markers (`[paste #1 +20 lines]`) are never cut in half: a selection that touches one takes
 the whole marker, and copy expands it to the pasted text.
