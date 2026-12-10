@@ -229,3 +229,60 @@ test("ctrl+z is pi's again (suspend), not undo", () => {
 	ed.handleInput("\x1a");
 	assert.equal(ed.getText(), "abc");
 });
+
+import { BarCursor, sgrToHex } from "../../src/shared/cursor.ts";
+
+function makeBar(text: string) {
+	const written: string[] = [];
+	let hw = false;
+	const tui = {
+		terminal: { rows: 40, columns: 40, write: (d: string) => written.push(d) },
+		requestRender() {},
+		getShowHardwareCursor: () => hw,
+		setShowHardwareCursor: (v: boolean) => {
+			hw = v;
+		},
+	};
+	const cursor = new BarCursor();
+	const kb = new KeybindingsManager(TUI_KEYBINDINGS as any);
+	const ed = new TrueEditEditor(tui as any, { borderColor: (s: string) => s, selectList: {} } as any, kb as any, {
+		copy() {},
+		style: () => ({ ...STYLE, cursorHex: "#a798d7" }),
+		cursor,
+	});
+	ed.focused = true;
+	for (const ch of text) ed.handleInput(ch);
+	return { ed, written, cursor, hw: () => hw };
+}
+
+test("bar mode: hardware cursor on, bar shape and theme color sent once", () => {
+	const { ed, written, hw } = makeBar("abc");
+	ed.render(40);
+	ed.render(40);
+	assert.equal(hw(), true);
+	assert.deepEqual(written, ["\x1b[6 q", "\x1b]12;#a798d7\x07"]);
+});
+
+test("bar mode: no drawn block, selection painted, cursor position marker kept", () => {
+	const { ed } = makeBar("hello world");
+	assert.ok(!ed.render(40)[1]!.includes("<CUR>"));
+	for (let i = 0; i < 5; i++) ed.handleInput(K.shiftLeft);
+	const row = ed.render(40)[1]!;
+	assert.ok(row.includes("<SEL>\x1b_pi:c\x07world</>"), "bar sits at the selection's start (backward selection)");
+	assert.ok(!row.includes("<CUR>"));
+	assert.ok(row.includes("\x1b_pi:c\x07"), "CURSOR_MARKER must survive painting");
+});
+
+test("release restores shape, color and pi's setting", () => {
+	const { ed, written, cursor, hw } = makeBar("x");
+	ed.render(40);
+	cursor.release();
+	assert.equal(written.at(-1), "\x1b[0 q\x1b]112\x07");
+	assert.equal(hw(), false);
+});
+
+test("sgrToHex", () => {
+	assert.equal(sgrToHex("\x1b[38;2;167;152;215m"), "#a798d7");
+	assert.equal(sgrToHex("\x1b[38;5;16m"), "#000000");
+	assert.equal(sgrToHex("\x1b[35m"), undefined);
+});

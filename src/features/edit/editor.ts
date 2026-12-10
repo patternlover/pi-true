@@ -90,6 +90,8 @@ export function probeEditor(instance: unknown): string[] {
 export interface EditorHost {
 	copy(text: string): Promise<void> | void;
 	style(): Style;
+	/** Terminal bar cursor; absent = keep pi's drawn cursor (painted in the accent). */
+	cursor?: { attach(tui: any): boolean; color(hex: string | undefined): void };
 }
 
 const any = (x: unknown) => x as any;
@@ -108,7 +110,11 @@ export class TrueEditEditor extends CustomEditor {
 	constructor(tui: any, theme: any, keybindings: any, host: EditorHost) {
 		super(tui, theme, keybindings);
 		this.host = host;
+		this.bar = host.cursor?.attach(tui) === true;
 	}
+
+	/** True when the terminal draws the cursor as a bar; false = pi's drawn block, recolored. */
+	private bar = false;
 
 	// ---- selection state -------------------------------------------------
 
@@ -444,13 +450,18 @@ export class TrueEditEditor extends CustomEditor {
 
 	render(width: number): string[] {
 		const out = super.render(width);
-		// With showHardwareCursor the terminal draws the cursor: leave pi's output alone.
-		if (any(this.tui).getShowHardwareCursor?.() === true && !this.selection()) return out;
+		if (this.bar) this.host.cursor?.color(this.style().cursorHex);
+		// The terminal draws the cursor (bar, or the user's showHardwareCursor): only the selection is ours.
+		if (this.hardwareCursor() && !this.selection()) return out;
 		try {
 			return this.paint(out, width);
 		} catch {
 			return out;
 		}
+	}
+
+	private hardwareCursor(): boolean {
+		return this.bar || any(this.tui).getShowHardwareCursor?.() === true;
 	}
 
 	/**
@@ -506,10 +517,13 @@ export class TrueEditEditor extends CustomEditor {
 			return out;
 		}
 
-		// Selection: drop pi's cursor block, paint the range, mark the focus cell with the cursor color.
-		const focus = this.focusCell(range);
-		const rest: Range =
-			comparePos(focus.end, range.end) === 0
+		// Selection: drop pi's cursor block and paint the range. With a hardware cursor the terminal
+		// draws the bar at the selection's edge; otherwise the focus cell gets the cursor color.
+		const hardware = this.hardwareCursor();
+		const focus = hardware ? undefined : this.focusCell(range);
+		const rest: Range = !focus
+			? range
+			: comparePos(focus.end, range.end) === 0
 				? { start: range.start, end: focus.start }
 				: { start: focus.end, end: range.end };
 		const visual = this.visualLines();
@@ -524,7 +538,7 @@ export class TrueEditEditor extends CustomEditor {
 			const spans: Span[] = [];
 			const sel = comparePos(rest.start, rest.end) < 0 ? this.spanOnRow(rest, vl, lastOfLine, pad) : undefined;
 			if (sel) spans.push({ c0: sel[0], c1: sel[1], on: style.selectionOn });
-			const cur = this.spanOnRow(focus, vl, lastOfLine, pad);
+			const cur = focus ? this.spanOnRow(focus, vl, lastOfLine, pad) : undefined;
 			if (cur) spans.push({ c0: cur[0], c1: cur[1], on: style.cursorOn });
 			out[r + 1] = spans.length ? paintSpans(row, spans, style.off) : row;
 		}
