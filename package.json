@@ -18,8 +18,10 @@
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
-    "test:e2e": "python3 scripts/e2e-pi-pty.py",
-    "typecheck": "tsc --noEmit"
+    "test:e2e": "python3 scripts/e2e-pi-pty.py && python3 scripts/e2e-pi-transcript.py",
+    "typecheck": "tsc --noEmit",
+    "test:e2e:editor": "python3 scripts/e2e-pi-pty.py",
+    "test:e2e:transcript": "python3 scripts/e2e-pi-transcript.py"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
