@@ -61,17 +61,3 @@ export function snapToAtomic(lines: string[], range: Range, atomic: RegExp): Ran
 	};
 	return { start: snap(range.start, true), end: snap(range.end, false) };
 }
-
-const WORD = /[\p{L}\p{N}_]/u;
-
-/** Word around col (letters, digits, underscore); falls back to the single char. */
-export function wordAt(line: string, col: number): { start: number; end: number } {
-	if (line.length === 0) return { start: 0, end: 0 };
-	const at = Math.min(col, line.length - 1);
-	if (!WORD.test(line[at] ?? "")) return { start: at, end: at + 1 };
-	let start = at;
-	let end = at + 1;
-	while (start > 0 && WORD.test(line[start - 1] ?? "")) start--;
-	while (end < line.length && WORD.test(line[end] ?? "")) end++;
-	return { start, end };
-}

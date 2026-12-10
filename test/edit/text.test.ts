@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deleteRange, orderedRange, snapToAtomic, textInRange, wordAt } from "../src/text.ts";
+import { deleteRange, orderedRange, snapToAtomic, textInRange } from "../../src/features/edit/text.ts";
 
 const lines = ["hello world", "second line", "third"];
 
@@ -30,10 +30,4 @@ test("snapToAtomic never cuts a paste marker", () => {
 	const l = ["a [paste #1 +20 lines] b"];
 	const r = snapToAtomic(l, { start: { line: 0, col: 5 }, end: { line: 0, col: 10 } }, /\[paste #\d+[^\]]*\]/g);
 	assert.equal(textInRange(l, r), "[paste #1 +20 lines]");
-});
-
-test("wordAt", () => {
-	assert.deepEqual(wordAt("foo bar_baz.qux", 6), { start: 4, end: 11 });
-	assert.deepEqual(wordAt("foo bar", 3), { start: 3, end: 4 });
-	assert.deepEqual(wordAt("perché sì", 2), { start: 0, end: 6 });
 });

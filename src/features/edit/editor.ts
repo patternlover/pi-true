@@ -1,28 +1,30 @@
-// Pi's input box with a real selection, cut/copy, undo and redo.
+// Pi's input box with a real selection, cut/copy, undo and redo, painted in the theme's colors.
 //
 // Hooks only what Editor already exposes at runtime (state, undoStack, pushUndoSnapshot,
 // buildVisualLineMap, moveCursor, ...). They are TypeScript-private in pi-tui, so they are
-// reached through `any`; `probeEditor` checks them once and the extension stays off if any
+// reached through `any`; `probeEditor` checks them once and the feature stays off if any
 // is missing.
 
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
+import { missingMembers } from "../../shared/host.ts";
+import { FALLBACK_STYLE, type Style } from "../../shared/style.ts";
+import { wordRangeAt } from "../../shared/word.ts";
 import {
 	clampPos,
+	comparePos,
 	deleteRange,
 	orderedRange,
 	type Pos,
 	type Range,
 	snapToAtomic,
 	textInRange,
-	wordAt,
 } from "./text.ts";
 
 const PASTE_MARKER = /\[paste #\d+( (\+\d+ lines|\d+ chars))?\]/g;
-
-// Same blue as Ghostty's selection-background in ambient-harness.
-const SEL_ON = "\x1b[48;2;47;95;143m";
-const SEL_OFF = "\x1b[49m";
+// pi-tui markers around the drawn cursor cell (tui.js FAKE_CURSOR_START / _END).
+const FAKE_START = "\x1b_pi:fc\x07";
+const FAKE_END = "\x1b_pi:/fc\x07";
 
 export const KEYS = {
 	undo: ["ctrl+z"],
@@ -72,24 +74,31 @@ const REQUIRED = [
 
 /** Names of Editor internals this file needs that the installed pi does not have. */
 export function probeEditor(instance: unknown): string[] {
-	const e = instance as Record<string, unknown>;
-	return REQUIRED.filter((k) => !(k in e) || e[k] === undefined);
+	return missingMembers(instance, REQUIRED);
+}
+
+/** What the editor needs from the extension host. */
+export interface EditorHost {
+	copy(text: string): Promise<void> | void;
+	style(): Style;
 }
 
 const any = (x: unknown) => x as any;
 const matchesAny = (data: string, keys: string[]) => keys.some((k) => matchesKey(data, k));
+const graphemes = new Intl.Segmenter();
 
-export type Copier = (text: string) => Promise<void> | void;
+type VisualLine = { logicalLine: number; startCol: number; length: number };
+type Span = { c0: number; c1: number; on: string };
 
 export class TrueEditEditor extends CustomEditor {
 	anchor: Pos | null = null;
 	private redoStack: unknown[] = [];
 	private dragging = false;
-	private copier: Copier;
+	private host: EditorHost;
 
-	constructor(tui: any, theme: any, keybindings: any, copier: Copier) {
+	constructor(tui: any, theme: any, keybindings: any, host: EditorHost) {
 		super(tui, theme, keybindings);
-		this.copier = copier;
+		this.host = host;
 	}
 
 	// ---- selection state -------------------------------------------------
@@ -273,12 +282,12 @@ export class TrueEditEditor extends CustomEditor {
 		}
 
 		if (matchesAny(data, KEYS.copy)) {
-			void this.copier(this.selectedText());
+			void this.host.copy(this.selectedText());
 			return;
 		}
 		if (matchesAny(data, KEYS.cut)) {
 			const text = this.deleteSelection();
-			if (text) void this.copier(text);
+			if (text) void this.host.copy(text);
 			return;
 		}
 		if (matchesAny(data, KEYS.clearSelection)) return this.clearSelection();
@@ -315,10 +324,20 @@ export class TrueEditEditor extends CustomEditor {
 		return Math.min(any(this).paddingX, Math.max(0, Math.floor((width - 1) / 2)));
 	}
 
-	/** Logical position under a mouse cell, clamped to the text; y is 1-based like handleMouse. */
-	posAt(x: number, y: number, width: number): Pos {
+	private visualLines(): VisualLine[] {
 		const e = any(this);
-		const visual = e.buildVisualLineMap(e.lastWidth) as Array<{ logicalLine: number; startCol: number; length: number }>;
+		return e.buildVisualLineMap(e.lastWidth);
+	}
+
+	/**
+	 * Logical position under a mouse cell; y is 1-based like handleMouse.
+	 * "boundary" snaps to the nearest gap between characters (cursor placement, drag);
+	 * "cell" returns the character the pointer is on (double click), so clicking the right
+	 * half of a word's last letter still picks that word.
+	 */
+	posAt(x: number, y: number, width: number, mode: "boundary" | "cell" = "boundary"): Pos {
+		const e = any(this);
+		const visual = this.visualLines();
 		const rows = e.renderedVisibleLineCount as number;
 		let index = e.scrollOffset + Math.max(0, Math.min(y - 1, rows - 1));
 		if (y < 1) index = e.scrollOffset - 1;
@@ -334,16 +353,17 @@ export class TrueEditEditor extends CustomEditor {
 		const target = Math.max(0, x - this.padding(width));
 		let col = 0;
 		let at = chunk.length;
-		for (const { segment, index: i } of new Intl.Segmenter().segment(chunk)) {
+		for (const { segment, index: i } of graphemes.segment(chunk)) {
 			const next = col + visibleWidth(segment);
 			if (target < next) {
-				at = i + (target - col >= (next - col) / 2 ? segment.length : 0);
+				const rightHalf = target - col >= (next - col) / 2;
+				at = i + (mode === "boundary" && rightHalf ? segment.length : 0);
 				break;
 			}
 			col = next;
 		}
 		const lastOfLine = index === visual.length - 1 || visual[index + 1]?.logicalLine !== vl.logicalLine;
-		if (!lastOfLine && at >= chunk.length && chunk.length > 0) at = chunk.length - 1;
+		if (mode === "boundary" && !lastOfLine && at >= chunk.length && chunk.length > 0) at = chunk.length - 1;
 		return { line: vl.logicalLine, col: vl.startCol + at };
 	}
 
@@ -370,21 +390,22 @@ export class TrueEditEditor extends CustomEditor {
 			this.dragging = false;
 			const text = this.selectedText();
 			if (!text) this.anchor = null;
-			else void this.copier(text);
+			else void this.host.copy(text);
 			return { handled: true, render: true };
 		}
 		if (event.type === "click" && event.button === "left" && inText) {
-			const pos = this.posAt(event.x, event.y, event.width);
 			if (event.clickCount === 2) {
-				const w = wordAt(this.s.lines[pos.line] ?? "", pos.col);
-				this.select({ line: pos.line, col: w.start }, { line: pos.line, col: w.end });
+				const cell = this.posAt(event.x, event.y, event.width, "cell");
+				const w = wordRangeAt(this.s.lines[cell.line] ?? "", cell.col);
+				if (w) this.select({ line: cell.line, col: w.start }, { line: cell.line, col: w.end });
 			} else if (event.clickCount === 3) {
+				const pos = this.posAt(event.x, event.y, event.width);
 				this.select({ line: pos.line, col: 0 }, { line: pos.line, col: (this.s.lines[pos.line] ?? "").length });
 			} else {
 				return { handled: true, focus: true };
 			}
 			const text = this.selectedText();
-			if (text) void this.copier(text);
+			if (text) void this.host.copy(text);
 			return { handled: true, focus: true, render: true };
 		}
 		return super.handleMouse(event);
@@ -392,48 +413,116 @@ export class TrueEditEditor extends CustomEditor {
 
 	// ---- render ----------------------------------------------------------
 
+	private style(): Style {
+		try {
+			return this.host.style();
+		} catch {
+			return FALLBACK_STYLE;
+		}
+	}
+
 	render(width: number): string[] {
 		const out = super.render(width);
-		const range = this.selection();
-		if (!range) return out;
+		// With showHardwareCursor the terminal draws the cursor: leave pi's output alone.
+		if (any(this.tui).getShowHardwareCursor?.() === true && !this.selection()) return out;
 		try {
-			return this.paintSelection(out, width, range);
+			return this.paint(out, width);
 		} catch {
 			return out;
 		}
 	}
 
-	private paintSelection(out: string[], width: number, range: Range): string[] {
+	/**
+	 * The cell the cursor marks while a selection is active: the last selected character when
+	 * selecting forward, the first when selecting backward. A line break counts as one cell.
+	 */
+	private focusCell(range: Range): Range {
+		const c = this.cursor();
+		const forward = comparePos(c, range.end) === 0;
+		const lines = this.s.lines;
+		if (forward) {
+			if (c.col === 0) return { start: { line: c.line - 1, col: (lines[c.line - 1] ?? "").length }, end: c };
+			const before = [...graphemes.segment((lines[c.line] ?? "").slice(0, c.col))].pop();
+			return { start: { line: c.line, col: c.col - (before?.segment.length ?? 1) }, end: c };
+		}
+		const line = lines[c.line] ?? "";
+		if (c.col >= line.length) return { start: c, end: { line: c.line + 1, col: 0 } };
+		const next = [...graphemes.segment(line.slice(c.col))][0];
+		return { start: c, end: { line: c.line, col: c.col + (next?.segment.length ?? 1) } };
+	}
+
+	/** Columns a logical range covers on one visual row, or undefined if none. */
+	private spanOnRow(range: Range, vl: VisualLine, lastOfLine: boolean, pad: number): [number, number] | undefined {
+		const vlEnd = vl.startCol + vl.length;
+		const L = vl.logicalLine;
+		if (range.end.line < L || range.start.line > L) return undefined;
+		const s = range.start.line < L || range.start.col <= vl.startCol ? vl.startCol : range.start.col;
+		const e = range.end.line > L || range.end.col >= vlEnd ? vlEnd : range.end.col;
+		// A selected line break is one painted cell after the line's last character.
+		const newline = lastOfLine && range.end.line > L ? 1 : 0;
+		if (e <= s && !newline) return undefined;
+		if (s > vlEnd) return undefined;
+		const line = this.s.lines[L] ?? "";
+		const c0 = pad + visibleWidth(line.slice(vl.startCol, s));
+		const c1 = pad + visibleWidth(line.slice(vl.startCol, Math.max(s, e))) + newline;
+		return c1 > c0 ? [c0, c1] : undefined;
+	}
+
+	private paint(out: string[], width: number): string[] {
+		const style = this.style();
+		const range = this.selection();
 		const e = any(this);
-		const visual = e.buildVisualLineMap(e.lastWidth) as Array<{ logicalLine: number; startCol: number; length: number }>;
 		const rows = e.renderedVisibleLineCount as number;
+
+		if (!range) {
+			// No selection: pi's white reverse-video block becomes a block in the theme accent.
+			for (let r = 1; r <= rows; r++) {
+				const row = out[r];
+				if (row?.includes(FAKE_START)) {
+					out[r] = row.replace(FAKE_START, style.cursorOn).replace(FAKE_END, style.off);
+				}
+			}
+			return out;
+		}
+
+		// Selection: drop pi's cursor block, paint the range, mark the focus cell with the cursor color.
+		const focus = this.focusCell(range);
+		const rest: Range =
+			comparePos(focus.end, range.end) === 0
+				? { start: range.start, end: focus.start }
+				: { start: focus.end, end: range.end };
+		const visual = this.visualLines();
 		const pad = this.padding(width);
 		for (let r = 0; r < rows; r++) {
 			const index = e.scrollOffset + r;
 			const vl = visual[index];
-			const row = out[r + 1];
+			let row = out[r + 1];
 			if (!vl || row === undefined) continue;
-			const line = this.s.lines[vl.logicalLine] ?? "";
-			const vlEnd = vl.startCol + vl.length;
+			row = row.replace(FAKE_START, "").replace(FAKE_END, "");
 			const lastOfLine = index === visual.length - 1 || visual[index + 1]?.logicalLine !== vl.logicalLine;
-			const before = (p: Pos) => p.line < vl.logicalLine || (p.line === vl.logicalLine && p.col <= vl.startCol);
-			const after = (p: Pos) => p.line > vl.logicalLine || (p.line === vl.logicalLine && p.col >= vlEnd);
-			if (range.end.line < vl.logicalLine || range.start.line > vl.logicalLine) continue;
-			const s = before(range.start) ? vl.startCol : range.start.col;
-			const en = after(range.end) ? vlEnd : range.end.col;
-			// A selected line break shows as one painted cell after the line's last character.
-			const newline = lastOfLine && range.end.line > vl.logicalLine ? 1 : 0;
-			if (en <= s && !newline) continue;
-			const c0 = pad + visibleWidth(line.slice(vl.startCol, s));
-			const c1 = pad + visibleWidth(line.slice(vl.startCol, Math.max(s, en))) + newline;
-			const total = visibleWidth(row);
-			const left = sliceByColumn(row, 0, c0, true);
-			const mid = sliceByColumn(row, c0, c1 - c0, true);
-			const right = sliceByColumn(row, c1, Math.max(0, total - c1), true);
-			// Resets inside the slice (fake cursor, styles) would drop the background: re-apply it.
-			const midPainted = mid.replace(/\x1b\[0?m|\x1b_pi:\/fc\x07/g, (m) => m + SEL_ON);
-			out[r + 1] = left + SEL_ON + midPainted + SEL_OFF + right;
+			const spans: Span[] = [];
+			const sel = comparePos(rest.start, rest.end) < 0 ? this.spanOnRow(rest, vl, lastOfLine, pad) : undefined;
+			if (sel) spans.push({ c0: sel[0], c1: sel[1], on: style.selectionOn });
+			const cur = this.spanOnRow(focus, vl, lastOfLine, pad);
+			if (cur) spans.push({ c0: cur[0], c1: cur[1], on: style.cursorOn });
+			out[r + 1] = spans.length ? paintSpans(row, spans, style.off) : row;
 		}
 		return out;
 	}
+}
+
+/** Paint non-overlapping column spans on a rendered row, keeping its text and width. */
+export function paintSpans(row: string, spans: Span[], off: string): string {
+	const total = visibleWidth(row);
+	let out = "";
+	let at = 0;
+	for (const { c0, c1, on } of [...spans].sort((a, b) => a.c0 - b.c0)) {
+		if (c0 < at) continue;
+		out += sliceByColumn(row, at, c0 - at, true);
+		// Resets inside the slice would drop our colors: re-apply them.
+		const mid = sliceByColumn(row, c0, c1 - c0, true).replace(/\x1b\[0?m/g, (m) => m + on);
+		out += on + mid + off;
+		at = c1;
+	}
+	return out + sliceByColumn(row, at, Math.max(0, total - at), true);
 }

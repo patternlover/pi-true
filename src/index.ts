@@ -1,23 +1,23 @@
-import { copyToClipboard, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { probeEditor, TrueEditEditor } from "./editor.ts";
+// One extension, several features. Each lives in src/features/<name>/ and is started here,
+// in order, with the same host (clipboard, theme, warnings). Adding the copy fix from
+// pi-true-copy = one folder plus one line in FEATURES.
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { editFeature } from "./features/edit/index.ts";
+import { createHost, type Feature } from "./shared/host.ts";
+
+const FEATURES: Feature[] = [editFeature];
 
 export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		if (!ctx.hasUI) return;
-		if (ctx.ui.getEditorComponent()) {
-			ctx.ui.notify("pi-true-edit: another extension already replaced the editor, staying off", "warning");
-			return;
-		}
-		ctx.ui.setEditorComponent((tui, theme, keybindings) => {
-			const editor = new TrueEditEditor(tui, theme, keybindings, (text) =>
-				copyToClipboard(text).catch(() => ctx.ui.notify("pi-true-edit: clipboard unavailable", "warning")),
-			);
-			const missing = probeEditor(editor);
-			if (missing.length > 0) {
-				ctx.ui.notify(`pi-true-edit: this pi is not supported (missing ${missing.join(", ")}), editor unchanged`, "warning");
-				queueMicrotask(() => ctx.ui.setEditorComponent(undefined));
+		const host = createHost(pi, ctx);
+		for (const feature of FEATURES) {
+			try {
+				feature.start(host, ctx);
+			} catch (error) {
+				host.warn(`${feature.name} failed to start (${(error as Error).message}), left off`);
 			}
-			return editor;
-		});
+		}
 	});
 }

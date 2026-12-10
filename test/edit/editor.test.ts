@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KeybindingsManager, stripTerminalSequences, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
-import { probeEditor, TrueEditEditor } from "../src/editor.ts";
+import { probeEditor, TrueEditEditor } from "../../src/features/edit/editor.ts";
+import type { Style } from "../../src/shared/style.ts";
+
+const STYLE: Style = { selectionOn: "<SEL>", cursorOn: "<CUR>", off: "</>" };
 
 const K = {
 	left: "\x1b[D",
@@ -26,8 +29,11 @@ function make(text = "") {
 	const tui = { terminal: { rows: 40, columns: 40 }, requestRender() {} };
 	const theme = { borderColor: (s: string) => s, selectList: {} };
 	const kb = new KeybindingsManager(TUI_KEYBINDINGS as any);
-	const ed = new TrueEditEditor(tui as any, theme as any, kb as any, (t) => {
-		copied.push(t);
+	const ed = new TrueEditEditor(tui as any, theme as any, kb as any, {
+		copy: (t) => {
+			copied.push(t);
+		},
+		style: () => STYLE,
 	});
 	for (const ch of text) ed.handleInput(ch === "\n" ? "\x1b[13;2u" : ch);
 	ed.render(40);
@@ -119,19 +125,38 @@ test("mouse drag selects text and copies on release", () => {
 	assert.equal(ed.getText(), "bye world");
 });
 
-test("double click selects a word", () => {
+const dbl = (ed: TrueEditEditor, x: number) =>
+	ed.handleMouse({ type: "click", button: "left", x, y: 1, width: 40, height: 3, clickCount: 2 });
+
+test("double click selects the whole word, like pi's transcript", () => {
 	const { ed } = make("hello world");
-	ed.handleMouse({ type: "click", button: "left", x: 8, y: 1, width: 40, height: 3, clickCount: 2 });
+	dbl(ed, 8);
 	assert.equal(ed.selectedText(), "world");
+});
+
+test("double click on the last letter of a word still picks that word", () => {
+	const { ed } = make("hello world");
+	dbl(ed, 4); // the "o" of hello: right half used to snap past the word
+	assert.equal(ed.selectedText(), "hello");
+});
+
+test("double click joins paths, dashes and dots, not other punctuation", () => {
+	const { ed } = make("see ~/dev/pi-true-edit/src/index.ts, ok");
+	dbl(ed, 12);
+	assert.equal(ed.selectedText(), "~/dev/pi-true-edit/src/index.ts");
+	const { ed: ed2 } = make("perché? sì");
+	dbl(ed2, 2);
+	assert.equal(ed2.selectedText(), "perché");
 });
 
 test("render paints the selection and keeps row text and width", () => {
 	const { ed } = make("hello world\nsecond");
-	const plain = ed.render(40).map((l) => stripTerminalSequences(l));
+	const strip = (l: string) => stripTerminalSequences(l.replace(/<SEL>|<CUR>|<\/>/g, ""));
+	const plain = ed.render(40).map(strip);
 	ed.handleInput("\x1b[1;2A"); // shift+up from end of line 2
 	const lines = ed.render(40);
-	assert.ok(lines[1]!.includes("\x1b[48;2;47;95;143m"));
-	assert.deepEqual(lines.map((l) => stripTerminalSequences(l)), plain);
+	assert.ok(lines[1]!.includes("<SEL>"));
+	assert.deepEqual(lines.map(strip), plain);
 });
 
 test("submit clears selection and undo history", () => {
@@ -145,4 +170,25 @@ test("submit clears selection and undo history", () => {
 	assert.equal(sent, "send me");
 	assert.equal(ed.selectedText(), "");
 	assert.equal(ed.getText(), "");
+});
+
+test("cursor without selection is drawn in the theme cursor style, not reverse video", () => {
+	const { ed } = make("abc");
+	const row = ed.render(40)[1]!;
+	assert.ok(row.includes("<CUR>"));
+	assert.ok(!row.includes("\x1b_pi:fc\x07"));
+});
+
+test("with a selection the cursor marks the last selected letter (forward) or the first (backward)", () => {
+	const { ed } = make("hello world");
+	for (let i = 0; i < 3; i++) ed.handleInput(K.left); // cursor before "rld"
+	ed.handleInput(K.shiftRight);
+	ed.handleInput(K.shiftRight); // "rl" selected forward
+	let row = ed.render(40)[1]!;
+	assert.match(row, /<SEL>r<\/><CUR>l<\/>d/);
+	ed.handleInput(K.esc);
+	ed.handleInput(K.shiftLeft);
+	ed.handleInput(K.shiftLeft); // backward from after "l": "rl", focus on "r"
+	row = ed.render(40)[1]!;
+	assert.match(row, /<CUR>r<\/><SEL>l<\/>/);
 });
