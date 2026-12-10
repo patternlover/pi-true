@@ -27,19 +27,45 @@ Hook points (all private, all checked at install):
 
 | Hook | Records |
 | --- | --- |
-| `Markdown.prototype.renderToken` / `renderList` | for each wrapped logical line: pairs (row k, row k+1) + joiner |
-| `Markdown.prototype.renderTable` | per rendered row: table id, row index, column x-ranges, cell source text |
-| `Text.prototype.render` | wrap pairs, as above |
-| `Editor.prototype.layoutText` (or `render`) | wrap pairs for the input box |
+| `Markdown.prototype.renderBlock` (arity 5) | per rendered row of a top-level block: wrap pairs + the decoration prefix to strip |
+| `Markdown.prototype.wrapCellText` (arity 2) | during `renderTable`: column widths and cell source text |
+| `Text.prototype.render` (arity 1) | wrap pairs, as above |
+| `Editor.prototype.render` (arity 1) | wrap pairs for the input box; `layoutText` is consumed unpatched and re-called for derivation |
 | `TuiAltScreen.prototype.getActiveSelectionText` | replaced: rebuild text from selected rows using the record; fall back to the original for unrecorded rows |
 
+`renderToken`, `renderList`, `renderTable`, `getStylePrefix`, `getOrderedListMarker` and
+`getUnorderedListMarker` are re-called for derivation only, never patched, as are
+`getSelectionBounds`, `getSelectionColumns`, `getScreenLines` and `getScrollViewBox`. Every
+derived row is compared against the row pi actually rendered: any mismatch means nothing is
+recorded for that block, so the copy stays pi's.
+
 The record is keyed by the rendered row string (after `stripTerminalSequences`, trailing
-whitespace trimmed), held in a bounded LRU so it cannot grow without limit. Rows may carry
-decoration (`│ `, list markers, padding); matching tolerates a stable prefix.
+whitespace trimmed), held in a bounded LRU (capacity 4096) so it cannot grow without limit. Each
+entry is owned by the render site that recorded it; a re-render retracts that owner's previous
+entries. Two rows with identical text share one entry, and the last render wins.
+
+An entry is one of `pair` (this row soft-wraps into the next: `joiner`, `headPrefix`,
+`contPrefix`, `nextKey`), `line` (a standalone row plus the decoration prefix to strip), or
+`tableRow` / `tableBorder` (a row of a table, sharing one `TableGrid`). Joining strips the
+decoration prefix of the next row first (`│ `, list indent, padding margin), otherwise the
+margins produce doubled spaces; `nextKey` is checked at resolve time, so a different following
+row never joins. Prefixes are stripped only when the selection starts at column 0.
+
+A drag over the editor rows is an ordinary screen selection (a plain click moves the cursor), so
+the input box goes through the same record and resolve path, not a separate mechanism.
+
+Tables: the columns copied are the intersection, over the selected rows, of the cell x-ranges
+the selection touches, so a vertical drag inside one column copies that column and a wide drag
+copies all of them. Rows are joined with `\n`, cells with `\t`, and a selection mixing recorded
+and unrecorded rows falls back to pi's text.
 
 ## Failure policy
 
 - Each hook verifies its target exists and has the expected arity/shape before patching.
+- The editor's private field shape (`state`, `scrollOffset`, `renderedVisibleLineCount`,
+  `segment`) is checked at record time, not at install: a mismatch silently skips recording for
+  those rows (pi's copy stays) instead of raising the warning, which still covers a missing
+  class or hooked method and a changed arity.
 - If any hook fails: patch nothing, show one warning (`pi-true-copy: pi <version> not supported,
   copy unchanged`), and leave pi's copy behavior intact. Never partially patched.
 - If resolution throws at copy time: return the original text.
