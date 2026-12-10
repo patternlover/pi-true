@@ -38,8 +38,10 @@ pi-true-copy (`~/dev/pi-true-copy`, DESIGN.md only as of 2026-12-10) becomes
 
 ## Edit feature: choices
 
-- Keys: `ctrl` only, Ghostty untouched (Ghostty owns `cmd+z`, `cmd+a`, `cmd+shift+z`).
-  `ctrl+z` replaces pi's suspend; `ctrl+x`/`ctrl+c`/`esc` act on the selection only when there is
-  one, otherwise pi's default runs.
+- Keys: option for everything (undo, redo, cut, copy, select all, word/paragraph selection), as
+  cmd in a Mac app. First version used ctrl; moved to option on 2026-12-10 because ctrl+arrows
+  are macOS Spaces and option is one modifier for all. Ghostty owns `cmd+*`, and option+letter
+  types symbols on non-U.S. layouts, so five Ghostty keybinds send alt (README). `ctrl+z` is pi's
+  suspend again; `ctrl+x`/`ctrl+c` stay as aliases that act only on a selection.
 - Undo reuses pi's undo stack; redo is a second stack cleared by any new edit.
 - Colors: selection `selectedBg`, cursor block `accent` (theme tokens), read at every render.

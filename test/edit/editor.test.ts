@@ -15,9 +15,11 @@ const K = {
 	shiftEnd: "\x1b[1;2F",
 	shiftAltLeft: "\x1b[1;4D",
 	backspace: "\x7f",
-	ctrlZ: "\x1a",
-	ctrlShiftZ: "\x1b[122;6u",
-	ctrlShiftA: "\x1b[97;6u",
+	altZ: "\x1b[122;3u",
+	altShiftZ: "\x1b[122;4u",
+	altA: "\x1b[97;3u",
+	altX: "\x1b[120;3u",
+	altC: "\x1b[99;3u",
 	ctrlX: "\x18",
 	ctrlC: "\x03",
 	ctrlMinus: "\x1f",
@@ -77,14 +79,14 @@ test("ctrl+x cuts to the clipboard, ctrl+c copies; without selection they fall t
 	assert.equal(ed.getText(), "alpha ");
 });
 
-test("ctrl+z undoes, ctrl+shift+z redoes, ctrl+- still undoes", () => {
+test("option+z undoes, option+shift+z redoes, ctrl+- still undoes", () => {
 	const { ed } = make("abc def");
 	ed.handleInput(K.shiftAltLeft);
 	ed.handleInput(K.ctrlX);
 	assert.equal(ed.getText(), "abc ");
-	ed.handleInput(K.ctrlZ);
+	ed.handleInput(K.altZ);
 	assert.equal(ed.getText(), "abc def");
-	ed.handleInput(K.ctrlShiftZ);
+	ed.handleInput(K.altShiftZ);
 	assert.equal(ed.getText(), "abc ");
 	ed.handleInput(K.ctrlMinus);
 	assert.equal(ed.getText(), "abc def");
@@ -92,21 +94,21 @@ test("ctrl+z undoes, ctrl+shift+z redoes, ctrl+- still undoes", () => {
 
 test("a new edit clears redo", () => {
 	const { ed } = make("abc");
-	ed.handleInput(K.ctrlZ);
+	ed.handleInput(K.altZ);
 	const after = ed.getText();
 	type(ed, "x");
-	ed.handleInput(K.ctrlShiftZ);
+	ed.handleInput(K.altShiftZ);
 	assert.equal(ed.getText(), `${after}x`);
 });
 
 test("select all across lines, arrows collapse, escape clears", () => {
 	const { ed } = make("one\ntwo");
-	ed.handleInput(K.ctrlShiftA);
+	ed.handleInput(K.altA);
 	assert.equal(ed.selectedText(), "one\ntwo");
 	ed.handleInput(K.left);
 	assert.equal(ed.selectedText(), "");
 	assert.deepEqual(ed.getCursor(), { line: 0, col: 0 });
-	ed.handleInput(K.ctrlShiftA);
+	ed.handleInput(K.altA);
 	ed.handleInput(K.esc);
 	assert.equal(ed.selectedText(), "");
 	assert.equal(ed.getText(), "one\ntwo");
@@ -207,4 +209,23 @@ test("ctrl+shift+arrows are not ours (macOS uses ctrl+arrows)", () => {
 	const { ed } = make("one two");
 	ed.handleInput("\x1b[1;6D");
 	assert.equal(ed.selectedText(), "");
+});
+
+test("option+x / option+c cut and copy, legacy ESC sequences too", () => {
+	const { ed, copied } = make("alpha beta");
+	ed.handleInput(K.shiftAltLeft);
+	ed.handleInput(K.altC);
+	ed.handleInput("\x1bx"); // legacy option+x
+	assert.deepEqual(copied, ["beta", "beta"]);
+	assert.equal(ed.getText(), "alpha ");
+	ed.handleInput("\x1bz"); // legacy option+z
+	assert.equal(ed.getText(), "alpha beta");
+	ed.handleInput("\x1bZ"); // legacy option+shift+z
+	assert.equal(ed.getText(), "alpha ");
+});
+
+test("ctrl+z is pi's again (suspend), not undo", () => {
+	const { ed } = make("abc");
+	ed.handleInput("\x1a");
+	assert.equal(ed.getText(), "abc");
 });

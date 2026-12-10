@@ -26,14 +26,20 @@ const PASTE_MARKER = /\[paste #\d+( (\+\d+ lines|\d+ chars))?\]/g;
 const FAKE_START = "\x1b_pi:fc\x07";
 const FAKE_END = "\x1b_pi:/fc\x07";
 
+// option (alt) is the modifier, as cmd would be in a Mac app. On macOS option+letter types a
+// symbol, so the terminal has to send alt: see README (Ghostty keybinds). ctrl+x / ctrl+c are
+// kept as aliases: they act only on a selection, otherwise pi's default runs.
 export const KEYS = {
-	undo: ["ctrl+z"],
-	redo: ["ctrl+shift+z"],
-	cut: ["ctrl+x"],
-	copy: ["ctrl+c"],
-	selectAll: ["ctrl+shift+a"],
+	undo: ["alt+z"],
+	redo: ["alt+shift+z"],
+	cut: ["alt+x", "ctrl+x"],
+	copy: ["alt+c", "ctrl+c"],
+	selectAll: ["alt+a"],
 	clearSelection: ["escape"],
 };
+
+// Legacy encodings pi's key parser does not name (ESC + uppercase = alt+shift+letter).
+const RAW = { redo: ["\x1bZ"] };
 
 // shift+<key> extends the selection with the move <key> would make. Word and paragraph moves
 // use option (alt) as on macOS: ctrl+arrows belong to macOS (Spaces) and never reach pi.
@@ -275,7 +281,7 @@ export class TrueEditEditor extends CustomEditor {
 	handleInput(data: string): void {
 		// Keys the selection owns. Everything else falls through to pi unchanged.
 		if (matchesAny(data, KEYS.undo)) return this.undo();
-		if (matchesAny(data, KEYS.redo)) return this.redo();
+		if (matchesAny(data, KEYS.redo) || RAW.redo.includes(data)) return this.redo();
 		if (matchesAny(data, KEYS.selectAll)) {
 			const last = this.s.lines.length - 1;
 			return this.select({ line: 0, col: 0 }, { line: last, col: (this.s.lines[last] ?? "").length });
