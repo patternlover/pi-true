@@ -116,3 +116,59 @@ export function lastContentRowIndex(screen: string[]): number {
   }
   return -1;
 }
+
+/** A run of reverse-video cells on one raw screen line (pi paints the selection that way). */
+export interface HighlightSpan {
+  /** First screen column of the run. */
+  column: number;
+  text: string;
+}
+
+/** Reverse-video runs of one raw line from `getScreenLines()`, styling kept out of `text`. */
+export function highlightSpans(line: string): HighlightSpan[] {
+  const spans: HighlightSpan[] = [];
+  let column = 0;
+  let reverse = false;
+  let current: HighlightSpan | undefined;
+  for (let index = 0; index < line.length; ) {
+    const ansi = /^\x1b\[([0-9;]*)m/.exec(line.slice(index));
+    if (ansi) {
+      for (const part of ansi[1].split(";")) {
+        const code = Number(part === "" ? "0" : part);
+        if (code === 0 || code === 27) reverse = false;
+        else if (code === 7) reverse = true;
+      }
+      index += ansi[0].length;
+      continue;
+    }
+    const char = line[index];
+    if (reverse) {
+      current ??= { column, text: "" };
+      current.text += char;
+    } else if (current) {
+      spans.push(current);
+      current = undefined;
+    }
+    column += 1;
+    index += 1;
+  }
+  if (current) spans.push(current);
+  return spans;
+}
+
+/** Click `count` times at one point (double click = 2, triple = 3) and wait for the copy. */
+export async function clickAndCopy(setup: SetupResult, point: { x: number; y: number }, count = 2): Promise<void> {
+  for (let index = 0; index < count; index++) {
+    setup.terminal.press(point.x, point.y);
+    setup.tui.renderNow();
+    setup.terminal.release(point.x, point.y);
+    setup.tui.renderNow();
+  }
+  await flushMicrotasks();
+}
+
+/** Raw lines of the last frame (styling and highlight included). */
+export function rawScreen(setup: SetupResult): string[] {
+  setup.tui.renderNow();
+  return setup.tui.getScreenLines();
+}

@@ -3,10 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { installPiTrueCopy, uninstallPiTrueCopy } from "../src/install.ts";
 import {
-  setupAltScreen,
+  clickAndCopy,
+  highlightSpans,
   makeMarkdown,
+  rawScreen,
   renderScreen,
   selectAndCopy,
+  setupAltScreen,
 } from "./helpers/alt-screen.ts";
 
 const TABLE = [
@@ -143,6 +146,87 @@ test("table: border row selection alone copies the border as pi does", async () 
     const border = findRow(screen, "┌");
     await selectAndCopy(setup, { x: 0, y: border }, { x: width - 1, y: border });
     assert.equal(setup.copied.at(-1), screen[border]);
+    setup.tui.stop();
+  });
+});
+
+// --- selection layer: gestures and highlight (DESIGN.md, "Selection layer") ---
+
+function rawRow(spans: string[], needle: string): string {
+  const index = findRow(
+    spans.map((line) => line.replace(/\x1b\[[0-9;]*m/g, "")),
+    needle,
+  );
+  return spans[index];
+}
+
+test("table: double-click in a wrapped cell selects and copies the whole cell", async () => {
+  await withInstalled(async () => {
+    const width = 40;
+    const setup = await setupAltScreen({ columns: width, rows: 16 });
+    setup.tui.addChild(makeMarkdown(setup, TABLE));
+    const screen = renderScreen(setup);
+    const first = findRow(screen, "alpha");
+    await clickAndCopy(setup, { x: 14, y: first }, 2);
+    assert.equal(setup.copied.at(-1), "a fairly long cell description that wraps inside its column");
+    // One highlight run per visual line of the cell, its text joined: the whole cell.
+    const lines = rawScreen(setup)
+      .map((line) => highlightSpans(line).map((span) => span.text).join(""))
+      .filter((text) => text !== "" && !text.includes("Copied!"));
+    assert.equal(lines.length, 3);
+    assert.equal(lines.join(" "), "a fairly long cell description that wraps inside its column");
+    setup.tui.stop();
+  });
+});
+
+test("table: triple-click in a table row selects and copies the row as TSV", async () => {
+  await withInstalled(async () => {
+    const width = 40;
+    const setup = await setupAltScreen({ columns: width, rows: 16 });
+    setup.tui.addChild(makeMarkdown(setup, TABLE));
+    const screen = renderScreen(setup);
+    const row = findRow(screen, "beta");
+    await clickAndCopy(setup, { x: 4, y: row }, 3);
+    assert.equal(setup.copied.at(-1), "beta\tshort");
+    const spans = highlightSpans(rawRow(rawScreen(setup), "beta"));
+    assert.equal(spans.length, 1);
+    assert.equal(spans[0].text.replace(/\s+/g, " ").trim(), "beta │ short");
+    setup.tui.stop();
+  });
+});
+
+test("table: a drag inside one cell highlights the cell text and never its borders", async () => {
+  await withInstalled(async () => {
+    const width = 40;
+    const setup = await setupAltScreen({ columns: width, rows: 16 });
+    setup.tui.addChild(makeMarkdown(setup, TABLE));
+    const screen = renderScreen(setup);
+    const first = findRow(screen, "alpha");
+    const last = findRow(screen, "inside its column");
+    await selectAndCopy(setup, { x: 12, y: first }, { x: 14, y: last });
+    assert.equal(setup.copied.at(-1), "a fairly long cell description that wraps inside its column");
+    for (const line of rawScreen(setup)) {
+      for (const span of highlightSpans(line)) {
+        const plain = line.replace(/\x1b\[[0-9;]*m/g, "");
+        const before = plain.slice(0, span.column + 1);
+        assert.ok(!span.text.includes("│"), `highlight crosses a border: ${JSON.stringify(span.text)}`);
+        assert.ok(!before.endsWith("│ "), `highlight starts on the cell's padding: ${JSON.stringify(span.text)}`);
+      }
+    }
+    setup.tui.stop();
+  });
+});
+
+test("table: a drag that leaves the table stops at its last row", async () => {
+  await withInstalled(async () => {
+    const width = 40;
+    const setup = await setupAltScreen({ columns: width, rows: 16 });
+    setup.tui.addChild(makeMarkdown(setup, TABLE + "\n\nprose after the table"));
+    const screen = renderScreen(setup);
+    const first = findRow(screen, "alpha");
+    const prose = findRow(screen, "prose after");
+    await selectAndCopy(setup, { x: 4, y: first }, { x: 6, y: prose });
+    assert.equal(setup.copied.at(-1), "alpha\nbeta");
     setup.tui.stop();
   });
 });

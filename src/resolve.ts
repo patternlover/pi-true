@@ -88,11 +88,13 @@ function resolveTable(
   // Covered columns = intersection over the selected rows: a vertical band
   // inside one column keeps that column; a wide drag keeps all columns.
   // Interior rows of a multi-row selection are full-width by construction.
+  // A row whose span is empty carries no selected text (a wrapped cell's last
+  // line where this column is already blank): it constrains nothing.
+  const spans = input.rowSpans.filter((span) => span.end > span.start);
+  if (spans.length === 0) return null;
   const columns: number[] = [];
   grid.columns.forEach((column, index) => {
-    const covered = input.rowSpans.every(
-      (span) => column.start < span.end && column.start + column.width > span.start,
-    );
+    const covered = spans.every((span) => column.start < span.end && column.start + column.width > span.start);
     if (covered) columns.push(index);
   });
   if (columns.length === 0) return null;

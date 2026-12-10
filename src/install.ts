@@ -79,6 +79,8 @@ export function verifyTargets(host: Host): string | null {
         ["getSelectionBounds", 0],
         ["getSelectionColumns", 3],
         ["getSelectionSourceLine", 1],
+        ["getWordSelection", 1],
+        ["getLineSelection", 1],
       ],
     },
   ];
@@ -137,7 +139,9 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
     track(host.classes.Editor.prototype, "render");
     track(host.classes.Editor.prototype, "layoutText");
     installAltScreenHooks(host.classes, record, host.utils);
-    track(host.classes.TuiAltScreen.prototype, "getActiveSelectionText");
+    for (const name of ["getActiveSelectionText", "getSelectionColumns", "getSelectionBounds", "getWordSelection", "getLineSelection"]) {
+      track(host.classes.TuiAltScreen.prototype, name);
+    }
   } catch (error) {
     // All-or-nothing: remove anything that got applied.
     for (const [target, name] of patches.reverse()) unpatch(target, name);

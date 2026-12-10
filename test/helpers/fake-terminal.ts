@@ -57,4 +57,10 @@ export class FakeTerminal {
   release(x: number, y: number): void {
     this.feed(`\x1b[<0;${x + 1};${y + 1}m`);
   }
+
+  /** One press/release at the same point: a click (repeat for double and triple). */
+  click(x: number, y: number): void {
+    this.press(x, y);
+    this.release(x, y);
+  }
 }
