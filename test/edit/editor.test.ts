@@ -192,3 +192,19 @@ test("with a selection the cursor marks the last selected letter (forward) or th
 	row = ed.render(40)[1]!;
 	assert.match(row, /<CUR>r<\/><SEL>l<\/>/);
 });
+
+test("shift+option+up/down select to paragraph start/end, as on macOS", () => {
+	const { ed } = make("first line\nsecond line");
+	ed.handleInput("\x1b[1;4A"); // shift+alt+up from end of line 2
+	assert.equal(ed.selectedText(), "second line");
+	ed.handleInput("\x1b[1;4A"); // already at line start: previous paragraph
+	assert.equal(ed.selectedText(), "first line\nsecond line");
+	ed.handleInput("\x1b[1;4B"); // shift+alt+down: focus to end of line 1, anchor stays
+	assert.equal(ed.selectedText(), "\nsecond line");
+});
+
+test("ctrl+shift+arrows are not ours (macOS uses ctrl+arrows)", () => {
+	const { ed } = make("one two");
+	ed.handleInput("\x1b[1;6D");
+	assert.equal(ed.selectedText(), "");
+});

@@ -35,16 +35,19 @@ export const KEYS = {
 	clearSelection: ["escape"],
 };
 
-// shift+<key> extends the selection with the move <key> would make.
+// shift+<key> extends the selection with the move <key> would make. Word and paragraph moves
+// use option (alt) as on macOS: ctrl+arrows belong to macOS (Spaces) and never reach pi.
 const EXTEND: Array<[string[], string]> = [
 	[["shift+left"], "left"],
 	[["shift+right"], "right"],
 	[["shift+up"], "up"],
 	[["shift+down"], "down"],
-	[["shift+home", "shift+super+left", "shift+ctrl+a"], "home"],
-	[["shift+end", "shift+super+right", "shift+ctrl+e"], "end"],
-	[["shift+alt+left", "shift+ctrl+left"], "wordLeft"],
-	[["shift+alt+right", "shift+ctrl+right"], "wordRight"],
+	[["shift+home", "shift+super+left"], "home"],
+	[["shift+end", "shift+super+right"], "end"],
+	[["shift+alt+left"], "wordLeft"],
+	[["shift+alt+right"], "wordRight"],
+	[["shift+alt+up"], "paraStart"],
+	[["shift+alt+down"], "paraEnd"],
 	[["shift+super+up"], "docStart"],
 	[["shift+super+down"], "docEnd"],
 ];
@@ -228,6 +231,18 @@ export class TrueEditEditor extends CustomEditor {
 				return e.moveWordBackwards();
 			case "wordRight":
 				return e.moveWordForwards();
+			case "paraStart": {
+				// macOS: to the start of this line; already there, to the start of the previous one.
+				const c = this.cursor();
+				return this.setCursor(c.col > 0 ? { line: c.line, col: 0 } : { line: c.line - 1, col: 0 });
+			}
+			case "paraEnd": {
+				const c = this.cursor();
+				const len = (this.s.lines[c.line] ?? "").length;
+				if (c.col < len) return this.setCursor({ line: c.line, col: len });
+				const next = Math.min(c.line + 1, this.s.lines.length - 1);
+				return this.setCursor({ line: next, col: (this.s.lines[next] ?? "").length });
+			}
 			case "docStart":
 				return this.setCursor({ line: 0, col: 0 });
 			case "docEnd": {
