@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extensionFactory from "../extensions/index.ts";
 import { loadHost, piVersion } from "../src/host.ts";
 import { uninstallPiTrueCopy } from "../src/install.ts";
+import { isPatched } from "../src/patch.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown | Promise<unknown>;
 
@@ -68,9 +69,71 @@ test("extension: a failed install warns once, at session_start", async () => {
     await extensionFactory(api);
     const { ctx, notices } = fakeCtx();
     await fire(handlers, "session_start", ctx, 2);
-    assert.deepEqual(notices, [[`pi-true-copy: pi ${piVersion(host)} not supported, copy unchanged`, "warning"]]);
+    assert.deepEqual(notices, [[`pi-true-copy: pi ${await piVersion()} not supported, copy unchanged`, "warning"]]);
   } finally {
     proto.layoutText = original;
+    uninstallPiTrueCopy();
+  }
+});
+
+/** A ctx whose ui.setWidget hands the given object to the widget factory. */
+function fakeTuiCtx(tui: unknown): { ctx: unknown; notices: Array<[string, string]> } {
+  const notices: Array<[string, string]> = [];
+  const ctx = {
+    mode: "tui",
+    ui: {
+      notify(message: string, level: string) {
+        notices.push([message, level]);
+      },
+      setWidget(_key: string, content: unknown) {
+        if (typeof content === "function") (content as (tui: unknown) => unknown)(tui);
+      },
+    },
+  };
+  return { ctx, notices };
+}
+
+test("extension: a live TUI from the patched class does not warn", async () => {
+  await uninstallPiTrueCopy();
+  try {
+    const { api, handlers } = fakeApi();
+    await extensionFactory(api);
+    const host = await loadHost();
+    const tui = new host.classes.TuiAltScreen(
+      { columns: 40, rows: 24, start() {}, stop() {}, write() {}, drainInput: async () => {} },
+      false,
+      undefined,
+      {},
+    );
+    const { ctx, notices } = fakeTuiCtx(tui);
+    await fire(handlers, "session_start", ctx);
+    assert.deepEqual(notices, []);
+    assert.ok(isPatched(host.classes.TuiAltScreen.prototype, "getActiveSelectionText"), "still patched");
+    await fire(handlers, "session_shutdown", ctx);
+  } finally {
+    uninstallPiTrueCopy();
+  }
+});
+
+test("extension: a live TUI from another class warns once and unpatches", async () => {
+  await uninstallPiTrueCopy();
+  try {
+    const { api, handlers } = fakeApi();
+    await extensionFactory(api);
+    const host = await loadHost();
+    const { ctx, notices } = fakeTuiCtx({ not: "our TuiAltScreen" });
+    await fire(handlers, "session_start", ctx, 2);
+    assert.deepEqual(notices, [[`pi-true-copy: pi ${await piVersion()} not supported, copy unchanged`, "warning"]]);
+    for (const [proto, name] of [
+      [host.classes.Markdown.prototype, "renderBlock"],
+      [host.classes.Text.prototype, "render"],
+      [host.classes.Editor.prototype, "render"],
+      [host.classes.Editor.prototype, "layoutText"],
+      [host.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
+    ] as Array<[Record<string, unknown>, string]>) {
+      assert.ok(!isPatched(proto, name), `${name} unpatched`);
+    }
+  } finally {
     uninstallPiTrueCopy();
   }
 });
