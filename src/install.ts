@@ -3,7 +3,7 @@
  * failure policy), then patch all-or-nothing. On any failure nothing is
  * patched and the caller shows ONE warning. Uninstall restores the originals.
  */
-import { loadHost, piVersion, type Host } from "./host.ts";
+import { loadHost, piVersion, UNKNOWN_VERSION, type Host } from "./host.ts";
 import { ProvenanceRecord } from "./record.ts";
 import { isPatched, patch, unpatch, type Target } from "./patch.ts";
 import { installMarkdownHooks } from "./hooks/markdown.ts";
@@ -17,6 +17,17 @@ export interface InstallResult {
   reason?: string;
   /** pi version, used by the warning message. */
   version: string;
+}
+
+/**
+ * True when `tui` is an instance of the TuiAltScreen class this process
+ * patched, i.e. when the code pi runs is the code we hook. False means the
+ * patches sit on a class pi never instantiates (another copy of pi-tui, or a
+ * non-fullscreen TUI): copy would stay unchanged, silently.
+ */
+export async function isPatchedTui(tui: unknown): Promise<boolean> {
+  const host = await loadHost();
+  return typeof host.classes.TuiAltScreen === "function" && tui instanceof host.classes.TuiAltScreen;
 }
 
 export const WARNING_PREFIX = "pi-true-copy";
@@ -67,7 +78,7 @@ export function verifyTargets(host: Host): string | null {
         ["getActiveSelectionText", 0],
         ["getSelectionBounds", 0],
         ["getSelectionColumns", 3],
-        ["getScreenLines", 0],
+        ["getSelectionSourceLine", 1],
       ],
     },
   ];
@@ -99,9 +110,13 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
   try {
     host = await loadHost();
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error), version: "unknown" };
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : String(error),
+      version: await piVersion(),
+    };
   }
-  const version = piVersion(host);
+  const version = await piVersion();
   const failure = verifyTargets(host);
   if (failure) {
     return { ok: false, reason: failure, version };
@@ -120,6 +135,7 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
     track(host.classes.Text.prototype, "render");
     installEditorHooks(host.classes, record, host.utils);
     track(host.classes.Editor.prototype, "render");
+    track(host.classes.Editor.prototype, "layoutText");
     installAltScreenHooks(host.classes, record, host.utils);
     track(host.classes.TuiAltScreen.prototype, "getActiveSelectionText");
   } catch (error) {
@@ -136,7 +152,7 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
   return { ok: true, version };
 }
 
-let cachedVersion = "unknown";
+let cachedVersion = UNKNOWN_VERSION;
 
 export function uninstallPiTrueCopy(): void {
   if (!installed) return;

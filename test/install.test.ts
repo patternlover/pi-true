@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { loadHost, piVersion, resetHostCache } from "../src/host.ts";
 import {
   installPiTrueCopy,
+  isPatchedTui,
   uninstallPiTrueCopy,
   verifyTargets,
   warningMessage,
@@ -10,19 +11,29 @@ import {
 } from "../src/install.ts";
 import { isPatched, unpatch } from "../src/patch.ts";
 
-test("host loads the installed pi-tui", async () => {
+test("host loads pi-tui through the bare specifier", async () => {
   resetHostCache();
   const host = await loadHost();
   assert.equal(typeof host.classes.TuiAltScreen, "function");
-  assert.equal(typeof host.utils.wrapTextWithAnsi, "function");
-  assert.equal(typeof host.utils.getScrollViewBox, "function");
-  assert.equal(typeof host.utils.wordWrapLine, "function");
+  assert.equal(typeof host.classes.Editor, "function");
+  // Only the index exports are usable: these three are all the hooks need.
+  assert.deepEqual(Object.keys(host.utils).sort(), [
+    "stripTerminalSequences",
+    "visibleWidth",
+    "wrapTextWithAnsi",
+  ]);
+  // The bare specifier resolves to one module instance per process, so the
+  // classes are the ones a host importing the same specifier would see.
+  const direct = await import("@earendil-works/pi-tui");
+  assert.equal(host.classes.TuiAltScreen, direct.TuiAltScreen);
+  assert.equal(host.classes.Editor, direct.Editor);
 });
 
-test("host resolves the pi install root and its version", async () => {
-  const host = await loadHost();
-  assert.match(host.piRoot, /@earendil-works\/pi-coding-agent$/);
-  assert.match(piVersion(host), /^\d+\.\d+\.\d+$/);
+test("host reports pi's version from its public API", async () => {
+  assert.match(await piVersion(), /^\d+\.\d+\.\d+$/);
+  // Same public export, whatever pi install the process runs from.
+  const mod = (await import("@earendil-works/pi-coding-agent")) as { VERSION?: string };
+  assert.equal(await piVersion(), mod.VERSION);
 });
 
 test("verifyTargets passes against the installed pi-tui 1.9.0", async () => {
@@ -60,6 +71,7 @@ test("install patches all hook targets and uninstall restores them", async () =>
     [host.classes.Markdown.prototype, "wrapCellText"],
     [host.classes.Text.prototype, "render"],
     [host.classes.Editor.prototype, "render"],
+    [host.classes.Editor.prototype, "layoutText"],
     [host.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
   ] as Array<[Record<string, unknown>, string]>) {
     assert.ok(isPatched(proto, name), `${name} patched`);
@@ -72,6 +84,7 @@ test("install patches all hook targets and uninstall restores them", async () =>
     [host.classes.Markdown.prototype, "wrapCellText"],
     [host.classes.Text.prototype, "render"],
     [host.classes.Editor.prototype, "render"],
+    [host.classes.Editor.prototype, "layoutText"],
     [host.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
   ] as Array<[Record<string, unknown>, string]>) {
     assert.ok(!isPatched(proto, name), `${name} restored`);
@@ -95,6 +108,18 @@ test("install is idempotent", async () => {
     uninstallPiTrueCopy();
   }
   assert.equal(host.classes.Text.prototype.render, before);
+});
+
+test("isPatchedTui recognises the class pi instantiates", async () => {
+  const host = await loadHost();
+  const tui = new host.classes.TuiAltScreen(
+    { columns: 40, rows: 24, start() {}, stop() {}, write() {}, drainInput: async () => {} },
+    false,
+    undefined,
+    {},
+  );
+  assert.equal(await isPatchedTui(tui), true);
+  assert.equal(await isPatchedTui({}), false);
 });
 
 test("unpatch is a safe no-op on unpatched members", async () => {

@@ -1,28 +1,30 @@
 /**
- * Locates the installed pi (and its @earendil-works/pi-tui) and loads the modules
- * the extension hooks. Priority:
- *   1. PI_TRUE_COPY_PI_ROOT environment variable (tests point it at a specific install)
- *   2. the pi binary on PATH, resolved to its package root (same install pi runs from)
- *   3. the bare specifier "@earendil-works/pi-tui" (pi's extension module mapping,
- *      or a local node_modules in development)
+ * Loads the pi-tui classes and utils the extension hooks.
+ *
+ * pi maps the bare specifiers "@earendil-works/pi-tui" and
+ * "@earendil-works/pi-coding-agent" to its own copies, "so extensions share
+ * Pi's classes and registries" (docs/extensions.md, "Available Imports"). That
+ * is the only lookup here: no `which pi`, no install-root guessing, no deep
+ * `dist/` imports. Wherever pi keeps its files (npm global, the release
+ * directory under `~/.pi/agent/install/releases/<version>`, a checkout), the
+ * classes we patch are the classes pi instantiates; outside pi, the same
+ * specifiers resolve to the devDependency, which is the same mechanism the
+ * tests exercise.
+ *
+ * Only what pi-tui's index exports is usable (checked against 1.9.0):
+ * Markdown, Text, Editor, TuiAltScreen, and the utils wrapTextWithAnsi,
+ * stripTerminalSequences, visibleWidth. Anything else lives behind a deep
+ * import and is off limits — the hooks derive what they need from what the
+ * public surface returns.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export interface TuiUtils {
   wrapTextWithAnsi(text: string, width: number): string[];
   stripTerminalSequences(str: string): string;
   visibleWidth(str: string): number;
-  wordWrapLine(
-    line: string,
-    maxWidth: number,
-    preSegmented?: ArrayLike<{ segment: string; index: number; isWordLike?: boolean }>,
-  ): Array<{ text: string; startIndex: number; endIndex: number }>;
-  getScrollViewBox(frame: unknown, scrollView: unknown): { scrollContentLines?: string[] } | undefined;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export interface HostClasses {
   Markdown: any;
   Text: any;
@@ -36,121 +38,66 @@ export interface HostClasses {
 export interface Host {
   classes: HostClasses;
   utils: TuiUtils;
-  /** Absolute path of the @earendil-works/pi-coding-agent package root. */
-  piRoot: string;
 }
+
+/** Version reported when pi exposes no version through its public API. */
+export const UNKNOWN_VERSION = "unknown";
 
 let cached: Host | undefined;
 let cachedFailure: string | undefined;
+let cachedVersion: string | undefined;
 
-function piRootCandidates(): string[] {
-  const candidates: string[] = [];
-  const fromEnv = process.env.PI_TRUE_COPY_PI_ROOT;
-  if (fromEnv) candidates.push(fromEnv);
-  try {
-    const piPath = execFileSync("which", ["pi"], { encoding: "utf8" }).trim();
-    if (piPath) {
-      const real = realpathSync(piPath);
-      const marker = "/node_modules/@earendil-works/pi-coding-agent";
-      const index = real.indexOf(marker);
-      if (index >= 0) candidates.push(real.slice(0, index + marker.length));
-    }
-  } catch {
-    // `which` unavailable or pi not on PATH; fall through.
-  }
-  return candidates;
-}
-
-async function importFromRoot(root: string): Promise<Host> {
-  const tuiRoot = `${root}/node_modules/@earendil-works/pi-tui/dist`;
-  const classes = (await import(pathToFileURL(`${tuiRoot}/index.js`).href)) as HostClasses;
-  const layout = (await import(pathToFileURL(`${tuiRoot}/layout.js`).href)) as any;
-  const editorModule = (await import(pathToFileURL(`${tuiRoot}/components/editor.js`).href)) as any;
-  const utils = (await import(pathToFileURL(`${tuiRoot}/utils.js`).href)) as any;
-  return {
-    classes,
-    utils: {
-      wrapTextWithAnsi: utils.wrapTextWithAnsi,
-      stripTerminalSequences: utils.stripTerminalSequences,
-      visibleWidth: utils.visibleWidth,
-      wordWrapLine: editorModule.wordWrapLine,
-      getScrollViewBox: layout.getScrollViewBox,
-    },
-    piRoot: root,
-  };
-}
-
-async function importBare(): Promise<Host> {
-  const classes = (await import("@earendil-works/pi-tui")) as HostClasses;
-  const layout = (await import("@earendil-works/pi-tui/dist/layout.js")) as any;
-  const editorModule = (await import("@earendil-works/pi-tui/dist/components/editor.js")) as any;
-  const utils = (await import("@earendil-works/pi-tui/dist/utils.js")) as any;
-  let piRoot = "";
-  try {
-    const agentPath = execFileSync("node", ["-p", "require.resolve('@earendil-works/pi-coding-agent/package.json')"], {
-      encoding: "utf8",
-    }).trim();
-    piRoot = agentPath.replace(/\/package\.json$/, "");
-  } catch {
-    piRoot = "";
-  }
-  return {
-    classes,
-    utils: {
-      wrapTextWithAnsi: utils.wrapTextWithAnsi,
-      stripTerminalSequences: utils.stripTerminalSequences,
-      visibleWidth: utils.visibleWidth,
-      wordWrapLine: editorModule.wordWrapLine,
-      getScrollViewBox: layout.getScrollViewBox,
-    },
-    piRoot,
-  };
-}
-
-/** Load the host modules once per process. Throws when no usable pi-tui is found. */
+/** Load the host modules once per process. Throws when pi-tui is unreachable. */
 export async function loadHost(): Promise<Host> {
   if (cached) return cached;
   if (cachedFailure) throw new Error(cachedFailure);
-  const errors: string[] = [];
-  for (const root of piRootCandidates()) {
-    const tuiIndex = `${root}/node_modules/@earendil-works/pi-tui/dist/index.js`;
-    try {
-      if (!existsSync(tuiIndex)) throw new Error(`${tuiIndex} not found`);
-      cached = await importFromRoot(root);
-      return cached;
-    } catch (error) {
-      errors.push(`${root}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
   try {
-    cached = await importBare();
-    if (!cached.piRoot) {
-      try {
-        cached.piRoot = realpathSync("/usr/local/lib/node_modules/@earendil-works/pi-coding-agent");
-      } catch {
-        // keep empty root; version lookup reports "unknown"
-      }
-    }
+    const classes = (await import("@earendil-works/pi-tui")) as unknown as HostClasses & TuiUtils;
+    cached = {
+      classes: {
+        Markdown: classes.Markdown,
+        Text: classes.Text,
+        Editor: classes.Editor,
+        TuiAltScreen: classes.TuiAltScreen,
+        Container: classes.Container,
+        VStack: classes.VStack,
+        ScrollView: classes.ScrollView,
+      },
+      utils: {
+        wrapTextWithAnsi: classes.wrapTextWithAnsi,
+        stripTerminalSequences: classes.stripTerminalSequences,
+        visibleWidth: classes.visibleWidth,
+      },
+    };
     return cached;
   } catch (error) {
-    errors.push(`bare import: ${error instanceof Error ? error.message : String(error)}`);
+    cachedFailure = `pi-true-copy: cannot load @earendil-works/pi-tui (${
+      error instanceof Error ? error.message : String(error)
+    })`;
+    throw new Error(cachedFailure);
   }
-  cachedFailure = `pi-true-copy: cannot load @earendil-works/pi-tui (${errors.join("; ")})`;
-  throw new Error(cachedFailure);
 }
 
-/** Test-only: forget the cached host so a test can point at another install. */
+/** Test-only: forget the cached host and version. */
 export function resetHostCache(): void {
   cached = undefined;
   cachedFailure = undefined;
+  cachedVersion = undefined;
 }
 
-/** Version of the pi install the host was loaded from, "unknown" when unavailable. */
-export function piVersion(host: Host): string {
+/**
+ * pi's version from its public API (`VERSION`, re-exported by
+ * @earendil-works/pi-coding-agent), as the bare specifier pi maps to its own
+ * copy. Never from the filesystem; "unknown" when the export is missing.
+ */
+export async function piVersion(): Promise<string> {
+  if (cachedVersion !== undefined) return cachedVersion;
   try {
-    const pkg = JSON.parse(readFileSync(`${host.piRoot}/package.json`, "utf8")) as { version?: string };
-    return pkg.version ?? "unknown";
+    const mod = (await import("@earendil-works/pi-coding-agent")) as { VERSION?: unknown };
+    const version = mod.VERSION;
+    cachedVersion = typeof version === "string" && version !== "" ? version : UNKNOWN_VERSION;
   } catch {
-    return "unknown";
+    cachedVersion = UNKNOWN_VERSION;
   }
+  return cachedVersion;
 }

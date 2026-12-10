@@ -2,6 +2,13 @@
  * TuiAltScreen hook: replace getActiveSelectionText with the resolver. The
  * original implementation stays as the fallback (unrecorded rows and any
  * resolution error produce exactly what pi copies today).
+ *
+ * Source lines come from the instance's own private `getSelectionSourceLine`,
+ * the accessor the original implementation uses for the same job: it reads the
+ * ScrollView box's content lines (or the previous screen) per row without the
+ * extension ever touching pi-tui's layout internals. The member is part of
+ * verifyTargets, so a pi release that renames it fails the install instead of
+ * silently copying screen rows.
  */
 import type { HostClasses, TuiUtils } from "../host.ts";
 import type { ProvenanceRecord } from "../record.ts";
@@ -37,17 +44,6 @@ function resolveFromAltScreen(
   const selection = alt.getSelectionBounds?.();
   if (!selection || !selection.start || !selection.end) return null;
 
-  let sourceLines: string[];
-  if (selection.start.scrollView) {
-    if (!alt.currentLayout) return null;
-    const box = utils.getScrollViewBox(alt.currentLayout, selection.start.scrollView);
-    if (!box?.scrollContentLines) return null;
-    sourceLines = box.scrollContentLines;
-  } else {
-    sourceLines = alt.getScreenLines();
-  }
-  if (!Array.isArray(sourceLines)) return null;
-
   const startRow = selection.start.row;
   const endRow = selection.end.row;
   const rows = baseText.split("\n");
@@ -56,7 +52,11 @@ function resolveFromAltScreen(
   const rowKeys: string[] = [];
   const rowSpans: Array<{ start: number; end: number }> = [];
   for (let row = startRow; row <= endRow; row++) {
-    const line = sourceLines[row] ?? "";
+    // Only row and scrollView matter to the accessor; col keeps the point shaped
+    // like the selection points pi builds.
+    const point = { ...selection.start, row };
+    const line = alt.getSelectionSourceLine(point);
+    if (typeof line !== "string") return null;
     rowKeys.push(utils.stripTerminalSequences(line).trimEnd());
     const columns = alt.getSelectionColumns(line, row, selection);
     rowSpans.push({ start: columns.start, end: columns.end });

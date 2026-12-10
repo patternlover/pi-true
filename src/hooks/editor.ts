@@ -1,8 +1,17 @@
 /**
- * Editor hook: record soft-wrap provenance for the input box via
- * Editor.prototype.render. layoutText is consumed unpatched: the hook calls it
- * again for derivation and verifies the chunk structure against the actual
- * rendered rows before recording (DESIGN.md allowed "layoutText (or render)").
+ * Editor hook: record soft-wrap provenance for the input box.
+ *
+ * The wrap structure is taken from what `layoutText` actually returned for the
+ * frame being rendered — the patched layoutText keeps its behaviour and only
+ * stores the result (pi 1.9.0's layout lines carry the chunk text; the source
+ * indices are recovered by slicing the logical line, which is enough to know
+ * where the wrapper broke and what whitespace it dropped). pi-tui's private
+ * `wordWrapLine` is never called: it is not exported from the package index,
+ * and re-running it would make the extension depend on the wrapper staying
+ * bit-identical instead of on the rows pi rendered.
+ *
+ * Every derived row is compared against the row pi rendered before anything is
+ * recorded (mismatch -> nothing recorded -> pi's original copy).
  */
 import type { HostClasses, TuiUtils } from "../host.ts";
 import type { ProvenanceRecord } from "../record.ts";
@@ -11,8 +20,33 @@ import { getMemo, setMemo } from "../memo.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+interface Chunk {
+  /** Row text with the trailing whitespace the sampler cannot see removed. */
+  text: string;
+  joiner: string | null;
+}
+
+interface LayoutCapture {
+  width: number;
+  lines: Array<{ text?: unknown }>;
+}
+
+/** Last layoutText result per editor: set in render(), consumed once. */
+const captures = new WeakMap<object, LayoutCapture>();
+
 export function installEditorHooks(classes: HostClasses, record: ProvenanceRecord, utils: TuiUtils): void {
   const proto = classes.Editor.prototype;
+
+  patch(proto, "layoutText", (original) => function (this: any, width: number) {
+    const result = original.call(this, width);
+    try {
+      if (Array.isArray(result)) captures.set(this, { width, lines: result });
+    } catch {
+      // Failure policy: layoutText must return exactly what pi expects.
+    }
+    return result;
+  });
+
   patch(proto, "render", (original) => function (this: any, width: number) {
     const result = original.call(this, width);
     try {
@@ -24,9 +58,80 @@ export function installEditorHooks(classes: HostClasses, record: ProvenanceRecor
   });
 }
 
-interface Chunk {
-  text: string;
-  joiner: string | null;
+function isWhitespaceChar(ch: string): boolean {
+  return /\s/.test(ch);
+}
+
+/**
+ * Split the layout rows among the logical lines they came from and derive the
+ * wrap joins. Each layout row is a slice of its logical line with the dropped
+ * whitespace missing, in order; when the row count or the slicing does not
+ * line up, return null (no record).
+ */
+function groupChunks(
+  sourceLines: unknown[],
+  layoutLines: Array<{ text?: unknown }>,
+  layoutWidth: number,
+  utils: TuiUtils,
+): Chunk[] | null {
+  const chunks: Chunk[] = [];
+  let li = 0;
+  for (const raw of sourceLines) {
+    const line = typeof raw === "string" ? raw : "";
+    if (utils.visibleWidth(line) <= layoutWidth) {
+      // Fits on one row: layoutText copies the logical line verbatim.
+      const layoutLine = layoutLines[li];
+      if (!layoutLine || layoutLine.text !== line) return null;
+      chunks.push({ text: line.replace(/\s+$/, ""), joiner: null });
+      li += 1;
+      continue;
+    }
+    // Wrapped: consume the rows this line was split into.
+    const rowTexts: string[] = [];
+    const gaps: string[] = [];
+    let pos = 0;
+    for (;;) {
+      const layoutLine = layoutLines[li];
+      if (!layoutLine || typeof layoutLine.text !== "string") return null;
+      const rawRow = utils.stripTerminalSequences(layoutLine.text);
+      const rowText = rawRow.replace(/\s+$/, "");
+      let start = pos;
+      if (!line.startsWith(rowText, start)) {
+        // The wrapper dropped trailing whitespace before this row: skip it.
+        while (start < line.length && isWhitespaceChar(line[start])) start += 1;
+        if (!line.startsWith(rowText, start)) return null;
+      }
+      // A row is a contiguous slice of the line; whitespace it drops between
+      // rows is the joiner. A whitespace-only row (the wrapper force-broke on
+      // whitespace and pushed the tail as its own chunk) covers its own width,
+      // otherwise the cursor would never move past it.
+      const covered = rowText === "" ? rawRow.length : rowText.length;
+      const end = start + covered;
+      if (end <= pos) return null; // no progress: the model does not hold
+      gaps.push(line.slice(pos, start));
+      rowTexts.push(rowText);
+      pos = end;
+      li += 1;
+      if (pos >= line.length) break;
+      const rest = line.slice(pos);
+      if (rest.trim() === "") {
+        // Only whitespace of this line is left. Either the wrapper pushed it as
+        // its own chunk (the next layout row is exactly that tail) or it ends
+        // the line and never shows on screen. Anything else is not our model:
+        // the next row belongs to another line, and the row-count check below
+        // fails if that is wrong.
+        const next = layoutLines[li];
+        if (next && next.text === rest) continue;
+        break;
+      }
+    }
+    if (rowTexts.length < 2 || gaps[0] !== "") return null;
+    for (let j = 0; j < rowTexts.length; j++) {
+      chunks.push({ text: rowTexts[j], joiner: j + 1 < rowTexts.length ? gaps[j + 1] : null });
+    }
+  }
+  if (li !== layoutLines.length) return null;
+  return chunks;
 }
 
 function recordEditorRender(
@@ -39,62 +144,38 @@ function recordEditorRender(
   if (!Array.isArray(result) || result.length < 2) return;
   const termRows = editor.tui?.terminal?.rows;
   if (typeof termRows !== "number" || !Number.isFinite(termRows)) return;
+
   const paddingX = Math.min(editor.paddingX, Math.max(0, Math.floor((width - 1) / 2)));
   const contentWidth = Math.max(1, width - paddingX * 2);
   const layoutWidth = Math.max(1, contentWidth - (paddingX ? 0 : 1));
-  const layoutLines = editor.layoutText(layoutWidth);
+
+  const capture = captures.get(editor);
+  captures.delete(editor);
+  if (!capture || capture.width !== layoutWidth) return;
+
+  const lines = editor.state?.lines;
+  if (!Array.isArray(lines)) return;
   const visibleCount = editor.renderedVisibleLineCount;
-  if (!Array.isArray(layoutLines) || typeof visibleCount !== "number") return;
+  const start = editor.scrollOffset;
+  if (typeof visibleCount !== "number" || typeof start !== "number") return;
   if (visibleCount <= 0 || 1 + visibleCount > result.length) return;
 
-  const stateText = (editor.state?.lines ?? []).join("\n");
-  const memoVersion = `${paddingX}:${stateText}:${editor.scrollOffset}:${editor.lastWidth}`;
+  const memoVersion = `${paddingX}:${layoutWidth}:${start}:${visibleCount}:${lines.join("\n")}`;
   const memo = getMemo(editor, width, memoVersion);
   if (memo) {
     applyEditorPairs(record, editor, memo.payload, utils);
     return;
   }
 
-  // Re-derive the chunk sequence for every logical line, exactly as layoutText does.
-  const chunks: Chunk[] = [];
-  const lines = editor.state?.lines;
-  if (!Array.isArray(lines)) return;
-  for (const raw of lines) {
-    const line = raw || "";
-    let wrapped: Array<{ text: string }>;
-    if (utils.visibleWidth(line) <= layoutWidth) {
-      wrapped = [{ text: line }];
-    } else {
-      let preSegmented: ArrayLike<{ segment: string; index: number; isWordLike?: boolean }> | undefined;
-      try {
-        preSegmented = [...editor.segment(line, "grapheme")];
-      } catch {
-        return; // segmentation unavailable: skip recording rather than guess
-      }
-      wrapped = utils.wordWrapLine(line, layoutWidth, preSegmented);
-    }
-    for (let k = 0; k < wrapped.length; k++) {
-      const text = wrapped[k].text;
-      const trimmed = text.replace(/\s+$/, "");
-      chunks.push({
-        text: trimmed,
-        joiner: k < wrapped.length - 1 ? text.slice(trimmed.length) : null,
-      });
-    }
-  }
-  const start = editor.scrollOffset;
-  if (start < 0 || start + visibleCount > chunks.length) return;
+  const chunks = groupChunks(lines, capture.lines, layoutWidth, utils);
+  if (!chunks || start < 0 || start + visibleCount > chunks.length) return;
   const visible = chunks.slice(start, start + visibleCount);
 
   const leftPadding = " ".repeat(paddingX);
-  const actualKeys: string[] = [];
-  const expectedKeys: string[] = [];
   for (let j = 0; j < visibleCount; j++) {
-    actualKeys.push(utils.stripTerminalSequences(result[1 + j]).trimEnd());
-    expectedKeys.push(utils.stripTerminalSequences(leftPadding + visible[j].text).trimEnd());
-  }
-  for (let j = 0; j < visibleCount; j++) {
-    if (actualKeys[j] !== expectedKeys[j]) return; // verification gate
+    const actual = utils.stripTerminalSequences(result[1 + j]).trimEnd();
+    const expected = utils.stripTerminalSequences(leftPadding + visible[j].text).trimEnd();
+    if (actual !== expected) return; // verification gate
   }
   const payload = { visible, leftPadding };
   setMemo(editor, width, memoVersion, payload);

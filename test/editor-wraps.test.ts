@@ -158,3 +158,40 @@ test("editor: unrecorded editor copy matches pi behavior (record empty via fresh
     uninstallPiTrueCopy();
   }
 });
+
+test("editor: a force-broken long token joins without dropping characters", async () => {
+  await withInstalled(async () => {
+    const token = "loremipsumdolorsitamet".repeat(4);
+    const text = `before ${token} after`;
+    const setup = await setupAltScreen({ columns: 40, rows: 24 });
+    const doc = new setup.Container();
+    doc.addChild(makeMarkdown(setup, "transcript line"));
+    const editor = makeEditor(setup, text);
+    setup.tui.setLayoutRoot(buildChatLayout(setup, editor, doc));
+    const screen = renderScreen(setup);
+    const first = screen.findIndex((row) => row.includes("before"));
+    const last = screen.findIndex((row) => row.includes("after"));
+    assert.ok(first > 0 && last > first, `editor rows not found: ${JSON.stringify(screen)}`);
+    await selectAndCopy(setup, { x: 0, y: first }, { x: 39, y: last });
+    assert.equal(setup.copied.at(-1), text);
+    setup.tui.stop();
+  });
+});
+
+test("editor: a wrapped line ending in whitespace still joins", async () => {
+  await withInstalled(async () => {
+    const text = "editor input that is long enough to soft wrap at this width ";
+    const setup = await setupAltScreen({ columns: 40, rows: 24 });
+    const doc = new setup.Container();
+    doc.addChild(makeMarkdown(setup, "transcript line"));
+    const editor = makeEditor(setup, text);
+    setup.tui.setLayoutRoot(buildChatLayout(setup, editor, doc));
+    const screen = renderScreen(setup);
+    const first = screen.findIndex((row) => row.includes("editor input"));
+    const last = screen.findIndex((row) => row.includes("width"));
+    assert.ok(first > 0 && last > first, `editor rows not found: ${JSON.stringify(screen)}`);
+    await selectAndCopy(setup, { x: 0, y: first }, { x: 39, y: last });
+    assert.equal(setup.copied.at(-1), text.trimEnd());
+    setup.tui.stop();
+  });
+});
