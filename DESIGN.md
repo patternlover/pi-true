@@ -35,7 +35,15 @@ screen rows. No UI: no buttons, menus, chips or settings. Select, and the clipbo
 | The editor (input box) | Same rule: soft wraps joined, real newlines kept |
 | Text inside one table cell | That cell's text, cell-internal wraps joined |
 | A range spanning several table cells/rows | TSV of the whole cells covered (rows `\n`, columns `\t`) |
+| Double click inside a table cell | That cell |
+| Triple click inside a table row | That row, as TSV |
 | Anything not recorded (custom renderers, other extensions) | Exactly what pi copies today |
+
+Tables are selected by cells, not by screen characters: the highlight of a
+gesture above is exactly the text the gesture copies. A drag that starts in a
+cell selects that cell while the pointer stays inside it and a rectangle of
+whole cells once it leaves, clamped to the table's first and last row and
+column. Borders, margins and cell padding never reach the copied text.
 
 Upstream will not fix this in core (earendil-works/pi #5931, #8019, #11997, closed not planned).
 
@@ -53,11 +61,14 @@ Hook points (all private, all checked at install):
 | `Text.prototype.render` (arity 1) | wrap pairs, as above |
 | `Editor.prototype.render` (arity 1) | wrap pairs for the input box, derived from the layout lines captured below |
 | `Editor.prototype.layoutText` (arity 1) | capture only: stores the layout lines the renderer just produced, so wrap pairs come from what pi laid out, not from re-running the wrapper |
-| `TuiAltScreen.prototype.getActiveSelectionText` | replaced: rebuild text from selected rows using the record; fall back to the original for unrecorded rows |
+| `TuiAltScreen.prototype.getActiveSelectionText` | replaced: copy the selection plan (one cell or a rectangle of cells); fall back to rebuilding text from selected rows, then to the original for unrecorded rows |
+| `TuiAltScreen.prototype.getWordSelection` (arity 1) | replaced for recorded cells: a double click selects the whole cell |
+| `TuiAltScreen.prototype.getLineSelection` (arity 1) | replaced for recorded table rows: a triple click selects the whole row |
+| `TuiAltScreen.prototype.getSelectionBounds` (arity 0) | widens a live selection to the whole cell rows it covers, and cuts its columns to the covered cells |
+| `TuiAltScreen.prototype.getSelectionColumns` (arity 3) | cuts each line to the covered cells: content coordinates when copying, screen coordinates when painting the highlight |
 
 `renderToken`, `renderList`, `renderTable`, `getStylePrefix`, `getOrderedListMarker` and
-`getUnorderedListMarker` are re-called for derivation only, never patched, as are
-`getSelectionBounds` and `getSelectionColumns`. The source line of a selected row comes from the
+`getUnorderedListMarker` are re-called for derivation only, never patched. The source line of a selected row comes from the
 instance's own private `getSelectionSourceLine(point)` — the accessor the original implementation
 uses — so the extension never touches pi-tui's layout internals to find out what a row contains.
 Every derived row is compared against the row pi actually rendered: any mismatch means nothing is
@@ -75,6 +86,37 @@ whitespace trimmed), held in a bounded LRU (capacity 4096) so it cannot grow wit
 entry is owned by the render site that recorded it; a re-render retracts that owner's previous
 entries. Two rows with identical text share one entry, and the last render wins.
 
+## Selection layer: cells, not characters
+
+The text layer alone cannot make tables feel like cells, because pi shapes the
+highlight and the copied text from the same selection: a character rectangle
+paints characters, and a double click selects a word. So the four selection
+members above are patched too, and they all read one plan computed from the
+record (`src/table-select.ts`):
+
+- The anchor point's content row is looked up in the record. Only a
+  `tableRow` entry inside a column x-range makes a plan; a press on prose, on a
+  border row, on the outer margin or in a cell with no record changes nothing
+  and pi's own selection stays.
+- The plan is the anchor's cell when the focus lands in the same cell
+  (`kind: "cell"`: the cell's source text, in-cell wraps already rejoined),
+  otherwise a rectangle of whole cells (`kind: "rect"`: TSV). The focus is
+  clamped to the table: the nearest column, the nearest cell row, a border row
+  resolving to the cell row above it.
+- `getSelectionBounds` returns the plan's first and last content row and its
+  column window, so pi paints and copies every line of the covered cell rows
+  and nothing outside them.
+- `getSelectionColumns` returns that window for every row of the plan, trimmed
+  to its last non-space character (the cell padding is not highlighted) and
+  empty for border rows (the frame is not highlighted). pi calls it with
+  screen columns when painting and with content columns when copying; both are
+  offset from the bounds by the same amount, so one shift serves both.
+- The plan is cached per anchor/focus pair, which is one entry per drag step.
+
+A rectangle's inner separators (`│` between two covered cells) fall inside one
+contiguous highlight because pi's API cuts one range per line; the outer
+borders and margins never do.
+
 An entry is one of `pair` (this row soft-wraps into the next: `joiner`, `headPrefix`,
 `contPrefix`, `nextKey`), `line` (a standalone row plus the decoration prefix to strip), or
 `tableRow` / `tableBorder` (a row of a table, sharing one `TableGrid`). Joining strips the
@@ -85,9 +127,10 @@ row never joins. Prefixes are stripped only when the selection starts at column 
 A drag over the editor rows is an ordinary screen selection (a plain click moves the cursor), so
 the input box goes through the same record and resolve path, not a separate mechanism.
 
-Tables: the columns copied are the intersection, over the selected rows, of the cell x-ranges
-the selection touches, so a vertical drag inside one column copies that column and a wide drag
-copies all of them. Rows are joined with `\n`, cells with `\t`, and a selection mixing recorded
+Tables reached without a selection plan (a gesture that started outside a cell, or a record
+retracted by a re-render) still resolve from the rows: the columns copied are the intersection,
+over the selected rows, of the cell x-ranges the selection touches; a row with nothing selected
+constrains nothing. Rows are joined with `\n`, cells with `\t`, and a selection mixing recorded
 and unrecorded rows falls back to pi's text.
 
 ## Failure policy
@@ -106,6 +149,10 @@ and unrecorded rows falls back to pi's text.
   second copy of pi-tui, or a non-fullscreen TUI such as `--tui-mode regular` where the terminal
   owns selection — warns once with the same message and unpatches everything. In print/json/rpc
   modes there is no TUI to inspect and the check is skipped.
+- The selection layer reads two instance fields the prototype does not show
+  (`selectionAnchor`, `selectionFocus`). They are checked at selection time: a
+  missing or rescaled field yields no plan, so the gesture stays pi's own
+  instead of raising the install warning.
 - If any hook fails: patch nothing, show one warning (`pi-true-copy: pi <version> not supported,
   copy unchanged`), and leave pi's copy behavior intact. Never partially patched.
 - If resolution throws at copy time: return the original text.
@@ -114,19 +161,29 @@ and unrecorded rows falls back to pi's text.
 
 ## Tests (the compatibility contract)
 
-1. **Unit** — pure functions: wrap-pair recording, joiner detection, TSV assembly.
+1. **Unit** — pure functions: wrap-pair recording, joiner detection, TSV assembly, and the table
+   selection geometry (columns, cell rows, block bounds, plans, cell/row text, highlight trim).
 2. **Integration against installed pi-tui** — render real `Markdown`/`Text`/`Editor` at several
-   widths into a `TuiAltScreen` with a fake terminal, drive selection with mouse events, assert the
-   string handed to `copySelection`. This is what a new pi release breaks first.
-3. **E2E** (`npm run test:e2e`, `scripts/e2e-pi-pty.py`, python3 stdlib `pty`, not part of
-   `npm test`) — spawns the installed `pi` with `-e ./extensions/index.ts --tui-mode fullscreen`
-   in an isolated config dir (`--agent-dir`/`--session-dir` in a temp dir, discovery flags off, so
-   the user's pi config is never read or written), types one 251-character line into the input box
-   (no submission, no model call), reconstructs the screen from the output stream with a small VT
-   parser, drags over the rows the text occupies with SGR mouse sequences, and reads the copy back
-   from pi's OSC 52 write (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Asserts the copied string equals
-   the typed line: wraps joined, nothing dropped. Without the extension the same script reports the
-   newline-separated rows, so it fails when the feature regresses.
+   widths into a `TuiAltScreen` with a fake terminal, drive selection with mouse events (drag,
+   double click, triple click), assert the string handed to `copySelection` and the reverse-video
+   runs pi painted for the highlight. This is what a new pi release breaks first.
+3. **E2E** (`npm run test:e2e`, python3 stdlib `pty`, not part of `npm test`) — spawns the
+   installed `pi` with `-e ./extensions/index.ts --tui-mode fullscreen` in an isolated config dir
+   (`--agent-dir`/`--session-dir` in a temp dir, discovery flags off, so the user's pi config is
+   never read or written), reconstructs the screen from the output stream with a small VT parser,
+   drives SGR mouse gestures, and reads the copy back from pi's OSC 52 write
+   (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Two scripts, one harness (`scripts/pi_pty.py`):
+   - `scripts/e2e-pi-pty.py`: types one 251-character line into the input box (no submission, no
+     model call), drags over the editor rows, asserts the copied string equals the typed line —
+     wraps joined, nothing dropped. Without the extension it reports the newline-separated rows.
+   - `scripts/e2e-pi-transcript.py`: loads a test-only faux provider
+     (`scripts/e2e-fixture-provider.ts`) so a real assistant message renders offline: a
+     soft-wrapped paragraph, a wrapped user message and a 3-column table with wrapped cells. Cases:
+     paragraph wrap join, user message wrap join, drag inside one cell, drag across cells, drag
+     across rows, drag out of the table (clamped), double click, triple click. Each case checks the
+     copied string and, from the reverse-video attribute in the same stream, that the highlight
+     covers exactly the cell text it copied (no border, no neighbour cell) and nothing else.
+     `--no-extension` runs the same cases against stock pi.
 
 Fixtures: prose EN + CJK, list items, blockquote, code block with long line, table with wrapped
 cells, user message, editor with multi-line input.

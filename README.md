@@ -15,6 +15,8 @@ Tested with pi 1.9.0.
 | The editor (input box) | Same rule: soft wraps joined, real newlines kept |
 | Text inside one table cell | That cell's text, cell-internal wraps joined |
 | A range spanning several table cells/rows | TSV of the whole cells covered (rows `\n`, columns `\t`) |
+| Double click inside a table cell | That cell |
+| Triple click inside a table row | That row, as TSV |
 | Anything not recorded (custom renderers, other extensions) | Exactly what pi copies today |
 
 ## Install
@@ -28,13 +30,21 @@ warning (`pi-true-copy: pi <version> not supported, copy unchanged`) and leaves
 pi's copy behavior untouched. Selections never fail half-way: if resolution
 cannot happen at copy time, pi's original text is used.
 
+Tables are selected by cells: a drag that starts inside a cell selects that
+cell while the pointer stays in it and a rectangle of whole cells once it
+leaves (clamped to the table), and the highlight shows exactly the cell text
+the gesture copies — never a border, a margin or a neighbouring cell.
+
 ## How it works
 
 While pi renders, the extension records provenance for the rows it emits (a
 bounded LRU keyed by the row text pi would copy); when pi builds the selection
 text, the record is consulted to rebuild the logical text. Patched internals:
 `Markdown.prototype.renderBlock` / `wrapCellText`, `Text.prototype.render`,
-`Editor.prototype.render` / `layoutText`, `TuiAltScreen.prototype.getActiveSelectionText`.
+`Editor.prototype.render` / `layoutText`, and on
+`TuiAltScreen.prototype`: `getActiveSelectionText`, `getSelectionBounds`,
+`getSelectionColumns`, `getWordSelection`, `getLineSelection` (the last four
+shape the selection itself, so the highlight and the copied text agree).
 Patches are idempotent and removed on shutdown. Classes and pi's version come
 from the bare specifiers `@earendil-works/pi-tui` and
 `@earendil-works/pi-coding-agent`, which pi maps to its own copies, so the
@@ -42,6 +52,16 @@ extension always hooks the code pi runs — wherever pi is installed. At
 `session_start` it also checks that the live TUI is an instance of the class it
 patched, and unpatches with the same warning if it is not. See DESIGN.md for the
 full mechanism and failure policy.
+
+## Credits
+
+The cell-wise table selection (double click = cell, triple click = row, drag =
+rectangle of cells, selection layer on pi's private `TuiAltScreen` selection
+members) follows the approach of
+[pi-cell-actions](https://github.com/EJX537/pi-cell-actions) by EJX537, MIT
+licensed. The code here is our own, written against the record this extension
+already builds; pi-cell-actions' UI (hover buttons, action menus, settings) is
+deliberately not part of this package.
 
 ## Limitations
 
@@ -52,6 +72,12 @@ full mechanism and failure policy.
   embedded hard newlines and tabs inside a cell go into the TSV verbatim.
 - Tables are recorded only when they are top-level Markdown blocks: a table
   inside a blockquote or list item falls back to pi's copy.
+- Table gestures need the selection to start inside a cell: a drag that starts
+  on prose, on a border row or on the outer margin stays a character selection
+  (and so does a selection that mixes table rows with other content).
+- In a multi-cell rectangle the separators between covered cells fall inside
+  the one contiguous highlight pi paints per line; the table's own borders and
+  margins never do.
 - Only English prose, CJK prose, lists, blockquotes, code blocks, and GFM
   tables are recorded; LaTeX blocks, HTML blocks, horizontal rules, and images
   copy as they do today.
@@ -66,7 +92,11 @@ full mechanism and failure policy.
 npm install
 npm test          # node --test, unit + integration, offline
 npm run typecheck
-npm run test:e2e  # real pi in a pty: types a line, drag-selects it, reads the OSC 52 copy
+npm run test:e2e            # both real-pi pty scripts
+npm run test:e2e:editor     # types a line, drag-selects it, reads the OSC 52 copy
+npm run test:e2e:transcript # renders a fixture answer (paragraph, user message, table)
+                            # offline via a test-only faux provider and checks every
+                            # table gesture: copied text and painted highlight
 ```
 
 Integration tests import `@earendil-works/pi-tui` through the bare specifier —
