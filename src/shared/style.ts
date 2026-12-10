@@ -1,5 +1,7 @@
 // Colors taken from the active pi theme, so the input box matches the rest of pi.
 
+import { sgrToHex } from "./cursor.ts";
+
 export interface Style {
 	/** Background for selected text. */
 	selectionOn: string;
@@ -7,6 +9,8 @@ export interface Style {
 	cursorOn: string;
 	/** Closes either of the above. */
 	off: string;
+	/** Accent as #rrggbb for the terminal cursor (OSC 12), when the theme gives one. */
+	cursorHex?: string;
 }
 
 interface ThemeLike {
@@ -37,11 +41,13 @@ export function styleFromTheme(theme: ThemeLike | undefined): Style {
 	try {
 		if (!theme) return FALLBACK_STYLE;
 		const selectionOn = theme.getBgAnsi("selectedBg") || FALLBACK_STYLE.selectionOn;
-		const accentBg = fgToBg(theme.getFgAnsi("accent"));
+		const accent = theme.getFgAnsi("accent");
+		const accentBg = fgToBg(accent);
 		return {
 			selectionOn,
 			cursorOn: accentBg ? `${accentBg}\x1b[30m` : FALLBACK_STYLE.cursorOn,
 			off: FALLBACK_STYLE.off,
+			cursorHex: sgrToHex(accent),
 		};
 	} catch {
 		return FALLBACK_STYLE;

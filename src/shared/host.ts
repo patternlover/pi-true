@@ -3,6 +3,7 @@
 // theme, warnings): it asks the host, so several features stay one extension.
 
 import { copyToClipboard, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { BarCursor } from "./cursor.ts";
 import { type Style, styleFromTheme } from "./style.ts";
 
 export interface Host {
@@ -10,6 +11,8 @@ export interface Host {
 	copy(text: string): Promise<void>;
 	style(): Style;
 	warn(message: string): void;
+	/** The terminal cursor as a thin bar in the theme accent; one per session, shared by features. */
+	readonly cursor: BarCursor;
 }
 
 export interface Feature {
@@ -17,6 +20,8 @@ export interface Feature {
 	name: string;
 	/** Called once per session start with UI. Return false to report the feature as off. */
 	start(host: Host, ctx: ExtensionContext): boolean | void;
+	/** Called on session shutdown: undo whatever start() changed outside pi's own state. */
+	stop?(host: Host): void;
 }
 
 export function createHost(pi: ExtensionAPI, ctx: ExtensionContext): Host {
@@ -26,6 +31,7 @@ export function createHost(pi: ExtensionAPI, ctx: ExtensionContext): Host {
 		warn,
 		copy: (text) => copyToClipboard(text).catch(() => warn("clipboard unavailable")),
 		style: () => styleFromTheme(ctx.ui.theme as any),
+		cursor: new BarCursor(),
 	};
 }
 

@@ -49,11 +49,15 @@ the whole marker, and copy expands it to the pasted text.
 Colors come from your pi theme, read at every render so `/theme` applies at once:
 
 - selection: the theme's `selectedBg` (the color pi uses for selected list items);
-- cursor: a block in the theme's `accent` instead of the white reverse-video block. While a
-  selection is active it marks the focus end: the last selected letter when you select forward,
-  the first when you select backward.
+- cursor: the terminal's own cursor as a thin bar (like a native text field) in the theme's
+  `accent`, sitting on the selection's edge while you select. A cell-drawn cursor can only be a
+  whole block; a bar between two letters needs the real cursor, so the extension turns pi's
+  hardware cursor on, sets the bar shape (DECSCUSR) and the color (OSC 12), and restores all three
+  when pi exits.
 
-With `showHardwareCursor: true` the terminal draws the cursor and the block is left alone.
+Multiplexers may drop OSC 12: herdr 0.9.5 forwards the bar shape but not the color, so inside
+herdr the bar takes the terminal's `cursor-color`. If the terminal cannot show a hardware cursor,
+the box falls back to a block in the `accent`.
 
 ## Install
 
