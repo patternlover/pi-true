@@ -11,21 +11,36 @@ Tested with pi 1.9.0 (2026-12-10).
 | `shift+option+←/→` | Extend by word |
 | `shift+option+↑/↓` | Extend to paragraph start/end (macOS rule) |
 | `shift+home/end`, `shift+cmd+←/→` | Extend to line start/end |
-| `ctrl+shift+a` | Select all (`ctrl+a` stays "line start") |
+| `option+a` | Select all |
 | mouse drag in the box | Select; copied on release |
 | double / triple click | Select word (pi's own word rule: paths, `a-b`, `a.b` stay whole) / line |
 | `shift+click` | Extend the selection to the click |
-| `ctrl+x` | Cut the selection (no selection: pi's default) |
-| `ctrl+c` | Copy the selection (no selection: pi's default, clear the box) |
+| `option+x` (or `ctrl+x`) | Cut the selection (`ctrl+x` without selection: pi's default) |
+| `option+c` (or `ctrl+c`) | Copy the selection (`ctrl+c` without selection: pi's default, clear the box) |
 | typing, paste, enter-newline | Replace the selection |
 | `backspace`, `delete`, `ctrl+w`, ... | Delete the selection |
 | `←` / `→` | Collapse to selection start / end |
 | `esc` | Drop the selection (no selection: pi's default) |
-| `ctrl+z` | Undo (replaces pi's suspend; `ctrl+-` still undoes too) |
-| `ctrl+shift+z` | Redo |
+| `option+z` | Undo (`ctrl+-`, pi's own, works too) |
+| `option+shift+z` | Redo |
 
-Word and paragraph moves use option, as in macOS: `ctrl+arrows` belong to macOS Spaces.
-`ctrl+shift+*` keys need the kitty keyboard protocol (Ghostty, kitty, WezTerm, recent iTerm2).
+option is the modifier everywhere, as cmd in a Mac app: `ctrl+arrows` belong to macOS Spaces and
+`cmd` keys are taken by the terminal.
+
+**macOS: the terminal must send option as alt.** Unless the layout is U.S., Ghostty types a symbol
+for option+letter. Bind only these five keys (the rest of option, e.g. `@` `#` `[` on Italian
+layouts, keeps working):
+
+```ini
+keybind = alt+z=text:\x1b[122;3u
+keybind = alt+shift+z=text:\x1b[122;4u
+keybind = alt+x=text:\x1b[120;3u
+keybind = alt+c=text:\x1b[99;3u
+keybind = alt+a=text:\x1b[97;3u
+```
+
+Other terminals: enable "option as alt/meta" (iTerm2: Profiles > Keys > Left Option = Esc+).
+
 Paste markers (`[paste #1 +20 lines]`) are never cut in half: a selection that touches one takes
 the whole marker, and copy expands it to the pasted text.
 
