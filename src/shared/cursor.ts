@@ -1,12 +1,12 @@
 // The terminal's own cursor as a thin bar in the pi theme's accent, like a native text field.
 // A drawn cursor can only fill a whole cell; a bar between two letters needs the real one.
 //
-// - shape: DECSCUSR `CSI 6 SP q` (steady bar); restored with `CSI 0 SP q` (terminal default).
+// - shape: DECSCUSR `CSI 5 SP q` (blinking bar); restored with `CSI 0 SP q` (terminal default).
 // - color: OSC 12 with the accent as #rrggbb; restored with OSC 112. Terminals or multiplexers
 //   that do not forward OSC 12 (herdr 0.9.5 forwards the shape, not the color) keep their own
 //   cursor color: the bar shape still applies.
 
-export const BAR = "\x1b[6 q";
+export const BAR = "\x1b[5 q";
 export const SHAPE_RESET = "\x1b[0 q";
 export const COLOR_RESET = "\x1b]112\x07";
 

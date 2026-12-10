@@ -260,7 +260,7 @@ test("bar mode: hardware cursor on, bar shape and theme color sent once", () => 
 	ed.render(40);
 	ed.render(40);
 	assert.equal(hw(), true);
-	assert.deepEqual(written, ["\x1b[6 q", "\x1b]12;#a798d7\x07"]);
+	assert.deepEqual(written, ["\x1b[5 q", "\x1b]12;#a798d7\x07"]);
 });
 
 test("bar mode: no drawn block, selection painted, cursor position marker kept", () => {

@@ -47,7 +47,7 @@ pi-true-copy (`~/dev/pi-true-copy`, DESIGN.md only as of 2026-12-10) becomes
 - Colors: selection `selectedBg`, cursor `accent` (theme tokens), read at every render.
 - Cursor (2026-12-10): a thin bar, as in Ghostty, not a cell block. Only the hardware cursor can
   sit between two letters, so `src/shared/cursor.ts` (`BarCursor`, one per session on the Host)
-  turns pi's hardware cursor on, sends `CSI 6 SP q` and `OSC 12;#accent`, and on
+  turns pi's hardware cursor on, sends `CSI 5 SP q` (blinking bar) and `OSC 12;#accent`, and on
   `session_shutdown`/process exit sends `CSI 0 SP q` + `OSC 112` and restores pi's setting.
   herdr 0.9.5 tracks DECSCUSR per pane but its `TerminalCursorState` has no color: inside herdr
   the bar is the terminal's `cursor-color` (verified in herdr-fork `src/pane/terminal.rs`).
