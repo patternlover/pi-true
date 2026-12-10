@@ -34,9 +34,14 @@ While pi renders, the extension records provenance for the rows it emits (a
 bounded LRU keyed by the row text pi would copy); when pi builds the selection
 text, the record is consulted to rebuild the logical text. Patched internals:
 `Markdown.prototype.renderBlock` / `wrapCellText`, `Text.prototype.render`,
-`Editor.prototype.render`, `TuiAltScreen.prototype.getActiveSelectionText`.
-Patches are idempotent and removed on shutdown. See DESIGN.md for the full
-mechanism and failure policy.
+`Editor.prototype.render` / `layoutText`, `TuiAltScreen.prototype.getActiveSelectionText`.
+Patches are idempotent and removed on shutdown. Classes and pi's version come
+from the bare specifiers `@earendil-works/pi-tui` and
+`@earendil-works/pi-coding-agent`, which pi maps to its own copies, so the
+extension always hooks the code pi runs — wherever pi is installed. At
+`session_start` it also checks that the live TUI is an instance of the class it
+patched, and unpatches with the same warning if it is not. See DESIGN.md for the
+full mechanism and failure policy.
 
 ## Limitations
 
@@ -59,9 +64,12 @@ mechanism and failure policy.
 
 ```bash
 npm install
-npm test        # node --test, unit + integration against the installed pi-tui
+npm test          # node --test, unit + integration, offline
 npm run typecheck
+npm run test:e2e  # real pi in a pty: types a line, drag-selects it, reads the OSC 52 copy
 ```
 
-Integration tests run against the pi-tui pi actually uses (resolved from the
-`pi` binary on `PATH`, or `PI_TRUE_COPY_PI_ROOT`). No runtime dependencies.
+Integration tests import `@earendil-works/pi-tui` through the bare specifier —
+the same mapping pi uses at runtime — so they exercise the devDependency and
+pass on any machine, whether or not pi is installed there. No runtime
+dependencies.
