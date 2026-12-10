@@ -18,6 +18,7 @@
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
+    "test:e2e": "python3 scripts/e2e-pi-pty.py",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
