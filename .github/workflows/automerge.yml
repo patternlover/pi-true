@@ -1,0 +1,19 @@
+name: automerge pi releases
+
+# Dependabot PRs that bump pi merge by themselves once the required CI checks are green
+# (branch protection on main requires them). A red PR stays open for the fix agent.
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable-automerge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh pr merge --auto --squash "$PR"
+        env:
+          PR: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

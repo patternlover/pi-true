@@ -290,11 +290,14 @@ class PiSession:
         except OSError:
             pass
 
-    def read_available(self, quiet: float = QUIET) -> str:
+    def read_available(self, quiet: float = QUIET, cap: float = 5.0) -> str:
+        """Read until the pty is quiet for `quiet` seconds, but never longer than `cap` in total:
+        a screen that animates forever (pi 1.9.1's Radius intro) must not hang the test."""
         out = b""
         deadline = time.time() + quiet
+        hard_stop = time.time() + cap
         while True:
-            remaining = deadline - time.time()
+            remaining = min(deadline, hard_stop) - time.time()
             if remaining <= 0:
                 break
             ready, _, _ = select.select([self._master], [], [], remaining)
@@ -343,6 +346,7 @@ class PiSession:
                 return
         print("e2e: pi did not finish starting", file=sys.stderr)
         print("\n".join(self.rows_text()), file=sys.stderr)
+        raise SystemExit("FAIL pi did not finish starting")
 
     def settle(self, quiet: float = QUIET) -> None:
         self.read_available(quiet)

@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # A new pi release opens one PR that bumps both packages; CI is the compatibility check.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: "@earendil-works/*"
+    groups:
+      pi:
+        patterns:
+          - "@earendil-works/*"
+    labels:
+      - pi-release
+    commit-message:
+      prefix: "pi"
