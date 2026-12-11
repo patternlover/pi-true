@@ -1,6 +1,6 @@
 {
   "name": "pi-true-copy",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "pi extension: mouse selection in fullscreen copies text, not screen rows (soft wraps joined, tables as TSV)",
   "license": "MIT",
   "type": "module",

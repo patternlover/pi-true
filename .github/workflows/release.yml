@@ -1,0 +1,64 @@
+name: release
+
+# After CI passes on main: if anything that ships changed since the last tag, tag the next
+# patch version and publish a GitHub Release. The version lives in the tag, not in
+# package.json, so nothing has to be committed to the protected main branch.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - name: Decide and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          last=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          # Files that end up in what `pi install` loads.
+          shipping=(extensions src package.json package-lock.json README.md LICENSE)
+          if [ -n "$last" ]; then
+            if git diff --quiet "$last" "$SHA" -- "${shipping[@]}"; then
+              echo "nothing shipped changed since $last"; exit 0
+            fi
+            IFS=. read -r major minor patch <<<"${last#v}"
+            next="v${major}.${minor}.$((patch + 1))"
+            range="$last..$SHA"
+          else
+            next="v0.1.0"
+            range="$SHA"
+          fi
+          pi=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
+          {
+            echo "Tested with pi $pi (unit, integration and real-pi e2e on Linux and macOS; unit and integration on Windows)."
+            echo
+            echo "Install: \`pi install git:github.com/${GITHUB_REPOSITORY}@${next}\`"
+            echo
+            echo "## Changes"
+            git log --no-merges --format='- %s (%h)' $range
+          } > notes.md
+          git tag "$next" "$SHA"
+          git push origin "$next"
+          gh release create "$next" --title "$next (pi $pi)" --notes-file notes.md --verify-tag
+          echo "released $next"

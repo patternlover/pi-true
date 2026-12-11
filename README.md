@@ -4,7 +4,10 @@ A [pi](https://github.com/earendil-works/pi) package: in fullscreen mode, a mous
 selection copies the text the user sees *as text*, not as screen rows. No UI, no
 commands: select, and the clipboard is right.
 
-Tested with pi 1.9.0 and 1.9.1.
+[![ci](https://github.com/patternlover/pi-true-copy/actions/workflows/ci.yml/badge.svg)](https://github.com/patternlover/pi-true-copy/actions/workflows/ci.yml)
+
+Every release says which pi it was tested with; see [Releases](https://github.com/patternlover/pi-true-copy/releases)
+and [How it is maintained](#how-it-is-maintained).
 
 ## What it fixes
 
@@ -22,7 +25,10 @@ Tested with pi 1.9.0 and 1.9.1.
 ## Install
 
 ```bash
+# follows main: every commit there passed the full test suite
 pi install git:github.com/patternlover/pi-true-copy
+# or pin a release
+pi install git:github.com/patternlover/pi-true-copy@v0.1.0
 ```
 
 If pi's internals changed and the extension cannot patch them, it shows one
@@ -34,6 +40,27 @@ Tables are selected by cells: a drag that starts inside a cell selects that
 cell while the pointer stays in it and a rectangle of whole cells once it
 leaves (clamped to the table), and the highlight shows exactly the cell text
 the gesture copies — never a border, a margin or a neighbouring cell.
+
+## How it is maintained
+
+The extension hooks private pi internals, so every pi release is tested before it
+reaches you:
+
+1. When pi ships a new version, Dependabot opens a PR that bumps it.
+2. CI runs the whole suite against that pi: unit and integration tests on Linux,
+   macOS and Windows, and an end-to-end test that drives a real `pi` in a terminal
+   and checks what lands in the clipboard (Linux and macOS).
+3. Green: the PR merges itself and a new release is tagged, naming the pi version
+   it was tested with.
+4. Red: a repair agent works on the PR in an isolated container, a second agent
+   reviews the change, and only a reviewed fix with a green CI merges. It keeps
+   trying until the PR is green.
+
+Until a release for a new pi exists, the previous one keeps working on the pi it
+was tested with, and on an unsupported pi the extension switches itself off with
+a warning instead of misbehaving.
+
+The version is the git tag; `version` in package.json is not used.
 
 ## How it works
 
