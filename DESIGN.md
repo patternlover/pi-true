@@ -1,6 +1,6 @@
 # pi-true-copy — design
 
-Verified against `@earendil-works/pi-tui` 1.9.0 on 2026-12-10.
+Verified against `@earendil-works/pi-tui` 1.9.0 on 2026-12-10 and 1.9.1 on 2026-12-11.
 
 ## Module lookup
 

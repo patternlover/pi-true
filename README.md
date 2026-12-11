@@ -4,7 +4,7 @@ A [pi](https://github.com/earendil-works/pi) package: in fullscreen mode, a mous
 selection copies the text the user sees *as text*, not as screen rows. No UI, no
 commands: select, and the clipboard is right.
 
-Tested with pi 1.9.0.
+Tested with pi 1.9.0 and 1.9.1.
 
 ## What it fixes
 
