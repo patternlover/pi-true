@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import json
 import os
 import pty
 import re
@@ -24,6 +25,10 @@ import time
 
 QUIET = 0.6
 STARTUP_TIMEOUT = 20.0
+# Settings for pi's first-run screens, so a fresh agent dir starts straight into the chat.
+# Unknown keys are ignored by older pi versions.
+FIRST_RUN_SETTINGS = {"radiusIntroShown": True}
+
 REPO = os.environ.get("PI_TRUE_COPY_E2E_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -219,6 +224,12 @@ class PiSession:
     def start(self) -> None:
         tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"pi-true-copy-e2e-{os.getpid()}")
         os.makedirs(tmp, exist_ok=True)
+        # A fresh agent dir makes pi play first-run screens that wait for input (pi 1.9.1: the
+        # Radius intro). Mark them as already shown so the test reaches the chat.
+        agent_dir = os.path.join(tmp, "agent")
+        os.makedirs(agent_dir, exist_ok=True)
+        with open(os.path.join(agent_dir, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump(FIRST_RUN_SETTINGS, f)
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.cols, 0, 0))
         env = dict(os.environ)
