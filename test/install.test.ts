@@ -36,7 +36,7 @@ test("host reports pi's version from its public API", async () => {
   assert.equal(await piVersion(), mod.VERSION);
 });
 
-test("verifyTargets passes against the installed pi-tui 1.9.0", async () => {
+test("verifyTargets passes against the installed pi-tui", async () => {
   const host = await loadHost();
   assert.equal(verifyTargets(host), null);
 });
