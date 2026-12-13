@@ -181,3 +181,29 @@ test("menu: status is off when the preference is off, and shows a start error", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("menu: an active feature's note is appended to active", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-true-menu-"));
+  const calls: string[] = [];
+  try {
+    const host = fakeHost(join(dir, "pi-true.json"), calls);
+    let note: string | undefined;
+    const noted: Feature = { ...feature("copy", calls), note: () => note };
+    const runner = new FeatureRunner([noted], host);
+    await runner.startAll({ copy: true, edit: false }, {} as never);
+
+    assert.equal(featureStatus(noted, runner, true), "active");
+    note = "regular mode: clipboard watcher, osascript";
+    assert.equal(featureStatus(noted, runner, true), "active (regular mode: clipboard watcher, osascript)");
+    note = "regular mode: no clipboard watcher (over SSH the clipboard is on the client)";
+    assert.equal(
+      featureStatus(noted, runner, true),
+      "active (regular mode: no clipboard watcher (over SSH the clipboard is on the client))",
+    );
+    // A note never resurrects a feature that is off or unsupported.
+    note = "should not show";
+    assert.equal(featureStatus(noted, runner, false), "off");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

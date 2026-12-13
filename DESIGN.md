@@ -2,7 +2,8 @@
 
 Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13.
 
-One pi package, two features: **copy** (a mouse selection copies text, not screen rows) and **edit**
+One pi package, two features: **copy** (a selection copies text, not screen rows — in fullscreen the
+selection is ours, in regular mode the clipboard is rewritten after the terminal copied) and **edit**
 (pi's input box has a real selection). They share one entry point, one host, one preferences file and
 one `/true` menu, and one compatibility suite that a pi release breaks first.
 
@@ -15,7 +16,14 @@ src/settings.ts           ~/.pi/agent/pi-true.json
 src/menu.ts               /true: a SettingsList over the features
 src/features/types.ts     the Feature contract
 src/features/runner.ts    probe/start/stop, isolation, toggles, persistence
-src/features/copy/        the copy fix (hooks, record, resolver, selection layer)
+src/features/copy/        the copy fix, in detail:
+  install.ts              probe/targets, mode-aware install, selection layer on/off
+  hooks/                  Markdown, Text, Editor recording; TuiAltScreen selection layer
+  record.ts               the bounded LRU keyed by rendered row text
+  resolve.ts              fullscreen: rebuild the selected text from rows + spans
+  text-resolve.ts         regular mode: rebuild a clipboard text from rows
+  clipboard-watch.ts      regular mode: the platform clipboard backends
+  table-select.ts, tsv.ts, wrap.ts, memo.ts, surface.ts, patch.ts
 src/features/edit/        the input box editor
 src/shared/               style, cursor, word rule — what both features read
 test/<feature>/           tests per feature; test/*.test.ts for the package itself
@@ -99,6 +107,32 @@ Enter/space cycles on/off: the runner stops or starts the feature at once, updat
 the preferences file. Escape closes. The command is registered once; its handler reads the live
 session, so a reload or a new session does not stale it. No other UI anywhere.
 
+## Modes
+
+`copy` works in both of pi's TUI modes, and the split is decided from the live TUI at
+`session_start` (and again on every editor render, see below):
+
+| live TUI | install | copy path |
+| --- | --- | --- |
+| `TuiAltScreen` (`mode: "fullscreen"`) | render hooks + the TuiAltScreen selection layer | pi builds the selection text; the hooks replace it with the resolved one |
+| `TuiMainScreen` (`mode: "regular"`) | render hooks only | the terminal copies; the clipboard watcher compares the clipboard with the record and rewrites it |
+| the probe found no live TUI | every hook, no mode check | never runs |
+| another class | nothing, one warning | — |
+
+The live instance comes from the same `setWidget` probe as before. `TuiMainScreen` is exported by
+pi-tui, so `instanceof` distinguishes "our regular TUI" from a second pi-tui copy exactly like the
+fullscreen check does.
+
+`/settings` can switch the mode in a running session: pi recreates the renderer and keeps the
+component tree, so the editor instance and its `tui` (pi's stable proxy, whose target changes) stay
+valid. The patched `Editor.prototype.render` hands that TUI to the feature on every frame; a mode
+change is acted on at once — the selection layer is installed or removed and the watcher is
+started or stopped. A new session always classifies the mode again at `session_start` anyway.
+
+The record is larger in regular mode because rows stay reachable in the scrollback: 16 384 entries
+(`REGULAR_CAPACITY`) instead of 4 096. The resolver works off the record's keys, so it needs them
+all; the bound is what makes the memory predictable.
+
 ## copy: record at render, resolve at copy
 
 Never guess from the copied text. While pi renders, record provenance for the rows it emits;
@@ -111,7 +145,7 @@ Hook points (all private, all checked before install):
 | `Markdown.prototype.renderBlock` (arity 5) | per rendered row of a top-level block: wrap pairs + the decoration prefix to strip |
 | `Markdown.prototype.wrapCellText` (arity 2) | during `renderTable`: column widths and cell source text |
 | `Text.prototype.render` (arity 1) | wrap pairs, as above |
-| `Editor.prototype.render` (arity 1) | wrap pairs for the input box, derived from the layout lines captured below |
+| `Editor.prototype.render` (arity 1) | wrap pairs for the input box, derived from the layout lines captured below; also hands the live TUI to the feature (mode changes) |
 | `Editor.prototype.layoutText` (arity 1) | capture only: stores the layout lines the renderer just produced, so wrap pairs come from what pi laid out, not from re-running the wrapper |
 | `TuiAltScreen.prototype.getActiveSelectionText` | replaced: copy the selection plan (one cell or a rectangle of cells); fall back to rebuilding text from selected rows, then to the original for unrecorded rows |
 | `TuiAltScreen.prototype.getWordSelection` (arity 1) | replaced for recorded cells: a double click selects the whole cell |
@@ -134,11 +168,12 @@ dropped. A trailing whitespace-only chunk is attached only when its text matches
 the row count or the slicing does not line up, nothing is recorded.
 
 The record is keyed by the rendered row string (after `stripTerminalSequences`, trailing
-whitespace trimmed), held in a bounded LRU (capacity 4096) so it cannot grow without limit. Each
-entry is owned by the render site that recorded it; a re-render retracts that owner's previous
-entries. Two rows with identical text share one entry, and the last render wins.
+whitespace trimmed), held in a bounded LRU (capacity 4096 fullscreen, 16384 regular mode — see
+*Modes*) so it cannot grow without limit. Each entry is owned by the render site that recorded it;
+a re-render retracts that owner's previous entries. Two rows with identical text share one entry,
+and the last render wins.
 
-## copy: selection layer, cells not characters
+## copy: selection layer, cells not characters (fullscreen)
 
 The text layer alone cannot make tables feel like cells, because pi shapes the
 highlight and the copied text from the same selection: a character rectangle
@@ -188,6 +223,64 @@ over the selected rows, of the cell x-ranges the selection touches; a row with n
 constrains nothing. Rows are joined with `\n`, cells with `\t`, and a selection mixing recorded
 and unrecorded rows falls back to pi's text.
 
+## copy in regular mode: the clipboard watcher
+
+There is no selection object to hook: the terminal copies screen rows itself. pi-true records what it
+renders (the same hooks, the same record) and watches the system clipboard. When a new text appears
+that is made entirely of recorded rows, the clipboard is rewritten in place with the resolved text;
+an unrecognised copy is left alone.
+
+`src/features/copy/text-resolve.ts` (pure, `resolveCopiedText(text, record, utils)`) decides:
+
+- lines are split on `\n` and trailing whitespace is trimmed (terminals trim their padding);
+- every non-blank middle line must equal a recorded row key exactly; the first line may be a suffix
+  of a key (the selection started mid-row), the last a prefix (it ended mid-row), and a single line
+  an infix;
+- an exact row beats a partial one; when several rows still match, the recorded `nextKey` chain
+  decides, and if it does not, the copy is ambiguous and stays untouched;
+- prose is rebuilt by the fullscreen resolver itself (`resolveProse`): pairs joined with the
+  recorded joiner, decoration prefixes stripped only where the line starts at column 0, hard
+  newlines kept;
+- tables: the first and last table row give the start and end column (`row width - suffix width`,
+  `prefix width`), which maps to a cell with the same geometry as the fullscreen layer
+  (`table-select.ts`); one cell means that cell's whole text, anything wider is the rectangle of
+  covered source rows and columns as TSV, border rows skipped. A copy mixing table rows with
+  anything else is not a table selection;
+- a result identical to the input is not a rewrite.
+
+Partial lines that match more than `MAX_PARTIAL_CANDIDATES` (512) rows, and more than 4 096 candidate
+chains, are treated as ambiguous: the record is keyed by row text, so a short fragment can match
+thousands of rows and guessing would be worse than doing nothing.
+
+`src/features/copy/clipboard-watch.ts` owns the backends. One long-lived child where possible:
+`osascript -l JavaScript` on macOS (NSPasteboard `changeCount`, 250 ms), `wl-paste --watch` on
+Wayland, `powershell -NoProfile` on Windows. X11 polls `xclip`/`xsel` every 500 ms. The chosen
+backend, environment and spawner are injectable, so the decision and the file backend are tested on
+every platform and the Darwin backend against the real pasteboard in the suite. Details:
+
+- `PI_TRUE_CLIPBOARD_FILE=<path>` replaces the platform backend with a file: it is the clipboard for
+  the tests and the e2e (no GUI, no real clipboard). Writes go back into the same file.
+- Over SSH (`SSH_CONNECTION`/`SSH_TTY`) no backend is chosen: the clipboard lives on the client, and
+  the reason is what `/true` shows.
+- The content present when the watcher starts is not a change (a session does not rewrite a copy the
+  user made earlier).
+- Writes go through the host's clipboard write (pi's `copyToClipboard`), and the text we wrote is
+  remembered so its read-back is not resolved again.
+- A change is resolved after a 120 ms quiet period, so a burst of clipboard events resolves only the
+  latest text.
+- Nothing throws into pi. A backend that cannot start degrades to `regular mode: no clipboard
+  watcher (<reason>)` in `/true`; a backend that keeps exiting is restarted at most three times,
+  then switched off with one warning.
+- Focus gating: in regular mode pi-true turns on terminal focus reports (`CSI ? 1004 h`, off again
+  at stop) and reads `CSI I` / `CSI O` through `ctx.ui.onTerminalInput`, consuming them so they
+  never reach the editor. A clipboard change seen while pi's terminal is not focused is another
+  app's copy and is left alone (a word copied in a browser must not grow into a pi table cell). A
+  terminal that never reports focus never blocks the watcher.
+- The watcher dies with pi even without a shutdown (kill -9, closed terminal): the JXA loop stops
+  when its parent becomes launchd (`getppid() === 1`), the PowerShell loop when pi's process is
+  gone, and `wl-paste --watch` runs under an `sh` guard that kills it when `$PPID` disappears or on
+  pi's own TERM. xclip/xsel polling runs from pi's own timer.
+
 ## edit: a real selection in the input box
 
 A `CustomEditor` subclass set with `ctx.ui.setEditorComponent`. It keeps an anchor next to pi's
@@ -213,31 +306,42 @@ warning.
 
 ## Interplay between copy and edit
 
-- edit on: a press inside the input box is consumed by the editor (`handleMouse`), so the transcript
-  selection never starts there; the drag is a real selection and copy on release puts the logical
-  text on the clipboard.
-- edit off: the same drag is pi's screen selection, and copy's editor record joins the soft wraps of
-  the box, exactly as before the merge.
+- Fullscreen, edit on: a press inside the input box is consumed by the editor (`handleMouse`), so the
+  transcript selection never starts there; the drag is a real selection and copy on release puts the
+  logical text on the clipboard.
+- Fullscreen, edit off: the same drag is pi's screen selection, and copy's editor record joins the
+  soft wraps of the box, exactly as before the merge.
+- Regular mode: the terminal owns the mouse and the selection, so edit works from the keyboard (the
+  same keys, `handleMouse` simply never fires) and copy's watcher treats a copy of the box like any
+  other recorded rows. The editor keeps recording its rows in every mode.
 - Both combinations are covered by the pty e2e and by the unit tests, and both are switchable at
   runtime from `/true` (copy re-installs its idempotent patches; edit swaps the editor factory).
 
 ## Failure policy
 
-- copy checks every hook target for existence and arity/shape before patching (`verifyTargets`), then
+- copy checks every render-hook target for existence and arity/shape before patching
+  (`verifyRenderTargets`; `verifyTargets` also covers the selection layer when fullscreen), then
   patches all-or-nothing. A mismatch leaves the feature off, one warning
   (`pi-true: copy not supported on pi <version>: missing <members>`), and pi's copy behavior intact.
 - The editor's private field shape (`state`, `scrollOffset`, `renderedVisibleLineCount`) is
   checked at record time, not at install: a mismatch silently skips recording for those rows
   (pi's copy stays).
 - Runtime self-check at `session_start` for copy: the extension asks for the live TUI instance and
-  confirms it is an instance of the `TuiAltScreen` we patched. The extension context exposes no
-  `tui` field (pi 1.9.1 `ExtensionContext`), so the only documented handle is the factory argument of
-  a UI method: `ctx.ui.setWidget(key, (tui) => …)` hands over the live instance and returns nothing to
-  await, so the probe sets a widget that renders no rows, reads the instance, and removes the widget
-  in the same tick (`custom()` would take keyboard focus). A mismatch — a second copy of pi-tui, or a
-  non-fullscreen TUI such as `--tui-mode regular` where the terminal owns selection — unpatches
-  everything and leaves the feature off with one warning. In print/json/rpc modes there is no TUI to
-  inspect and the check is skipped.
+  confirms it is an instance of the class we patched — `TuiAltScreen` for fullscreen, `TuiMainScreen`
+  for regular mode — and which mode it is. The extension context exposes no `tui` field (pi 1.9.1
+  `ExtensionContext`), so the only documented handle is the factory argument of a UI method:
+  `ctx.ui.setWidget(key, (tui) => …)` hands over the live instance and returns nothing to await, so
+  the probe sets a widget that renders no rows, reads the instance, and removes the widget in the
+  same tick (`custom()` would take keyboard focus). A mismatch — a second copy of pi-tui, or a TUI
+  class this extension does not know — leaves the feature off with one warning, nothing patched. In
+  print/json/rpc modes there is no TUI to inspect and the check is skipped.
+- `probe()` covers the render hooks (both modes). The selection layer is verified in `start()`, where
+  the mode is known: with a broken `TuiAltScreen` in fullscreen, `copy failed to start (pi
+  <version> not supported: <member> missing), left off`; in regular mode those members do not
+  matter and copy runs.
+- The selection layer is added and removed at runtime as the mode changes, all-or-nothing; a
+  failure is reported once (`copy: fullscreen selection unavailable (<reason>)`) and copy keeps
+  recording so returning to regular mode still works.
 - The selection layer reads two instance fields the prototype does not show (`selectionAnchor`,
   `selectionFocus`). They are checked at selection time: a missing or rescaled field yields no plan,
   so the gesture stays pi's own.
@@ -250,20 +354,29 @@ warning.
 ## Tests (the compatibility contract)
 
 1. **Unit** — pure functions: wrap-pair recording, joiner detection, TSV assembly, the table
-   selection geometry, the edit range/clipboard functions, settings load/save, and the feature
-   runner (a failing probe or start isolates one feature; a toggle stops/starts and persists).
+   selection geometry, the regular-mode resolver (prose EN/CJK, partial first/last line, list and
+   blockquote prefixes, code blocks, editor rows, single cell, cells across a row, rows by columns,
+   border rows, ambiguity and unrecorded lines), the clipboard backend decision on every platform,
+   the file backend and its restart limit, the edit range/clipboard functions, settings load/save,
+   and the feature runner (a failing probe or start isolates one feature; a toggle stops/starts and
+   persists). On macOS the darwin watcher is also driven against the real pasteboard (the clipboard
+   is saved with `pbpaste` first and restored at the end); other platforms skip it with a reason.
 2. **Integration against installed pi-tui** — render real `Markdown`/`Text`/`Editor` at several
    widths into a `TuiAltScreen` with a fake terminal, drive selection with mouse events (drag,
    double click, triple click), assert the string handed to `copySelection` and the reverse-video
    runs pi painted for the highlight; drive a real `TrueEditEditor` with keys and mouse events. The
-   `/true` menu is rendered for real with a `SettingsList` and a toggle is asserted. This is what a
-   new pi release breaks first.
+   same components are rendered into a `TuiMainScreen` (regular mode) and the text a terminal would
+   copy is reconstructed from the rows to assert `resolveCopiedText`. The `/true` menu is rendered
+   for real with a `SettingsList` and a toggle is asserted. This is what a new pi release breaks
+   first.
 3. **E2E** (`npm run test:e2e`, python3 stdlib `pty`, not part of `npm test`) — spawns the
-   installed `pi` with `-e ./extensions/index.ts --tui-mode fullscreen` in an isolated config dir
+   installed `pi` with `-e ./extensions/index.ts` in an isolated config dir
    (`--agent-dir`/`--session-dir` in a temp dir, discovery flags off, so the user's pi config is
    never read or written), reconstructs the screen from the output stream with a small VT parser,
    drives SGR mouse gestures and key sequences, and reads the copy back from pi's OSC 52 write
-   (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Four scripts, one harness (`scripts/pi_pty.py`):
+   (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Fullscreen scripts use `--tui-mode fullscreen`; the
+   regular-mode script uses `--tui-mode regular` and `PI_TRUE_CLIPBOARD_FILE` as its clipboard. Five
+   scripts, one harness (`scripts/pi_pty.py`, which takes the mode):
    - `scripts/e2e-pi-pty.py`: types one 251-character line into the input box (no submission, no
      model call), drags over the editor rows, asserts the copied string equals the typed line —
      wraps joined, nothing dropped. Two cases: edit off (copy joins the wraps) and both on (edit owns
@@ -281,6 +394,13 @@ warning.
      `--no-extension` runs the same cases against stock pi.
    - `scripts/e2e-pi-menu.py`: types `/true`, asserts both rows, the status line and the versions
      footer, toggles copy off with space and checks the preferences file.
+   - `scripts/e2e-pi-regular.py`: `--tui-mode regular`, the fixture answer and a clipboard file.
+     Builds the text the terminal would copy from the reconstructed screen — a paragraph across
+     wraps, the user message, a selection that started mid-row, one table cell, a row of cells, a
+     rows-by-columns rectangle, the input box with a long typed line — writes it to the file and
+     asserts what pi-true left there. Also checks the `/true` note in regular mode, edit's keys
+     (shift+alt+left, alt+x, alt+z) and, in a session without the extension, that the same copy
+     stays untouched.
 
 Fixtures: prose EN + CJK, list items, blockquote, code block with long line, table with wrapped
 cells, user message, editor with multi-line input.
@@ -296,5 +416,6 @@ cells, user message, editor with multi-line input.
 ## Non-goals
 
 Action menus in the transcript, copy formats other than TSV for tables, Markdown-source copy,
-non-fullscreen selection (that belongs to the terminal), pi-cell-actions' hover buttons and action
-menus, and any UI beyond `/true`.
+driving the terminal's own selection (the clipboard watcher only rewrites a copy it fully
+recognises; it never reads or changes what the terminal selected), pi-cell-actions' hover buttons and
+action menus, and any UI beyond `/true`.

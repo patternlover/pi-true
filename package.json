@@ -32,12 +32,13 @@
   ],
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
-    "test:e2e": "python3 scripts/e2e-pi-pty.py && python3 scripts/e2e-pi-edit.py && python3 scripts/e2e-pi-transcript.py && python3 scripts/e2e-pi-menu.py",
+    "test:e2e": "python3 scripts/e2e-pi-pty.py && python3 scripts/e2e-pi-edit.py && python3 scripts/e2e-pi-transcript.py && python3 scripts/e2e-pi-menu.py && python3 scripts/e2e-pi-regular.py",
     "test:e2e:editor": "python3 scripts/e2e-pi-pty.py",
     "test:e2e:edit": "python3 scripts/e2e-pi-edit.py",
     "test:e2e:transcript": "python3 scripts/e2e-pi-transcript.py",
     "test:e2e:menu": "python3 scripts/e2e-pi-menu.py",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e:regular": "python3 scripts/e2e-pi-regular.py"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

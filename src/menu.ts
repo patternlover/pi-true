@@ -12,7 +12,11 @@ import { PI_TRUE_VERSION } from "./host.ts";
 
 export const MENU_TITLE = "pi-true";
 
-/** `active` / `off` / `not supported on pi <version>: missing <members>`. */
+/**
+ * `active` / `active (<note>)` / `off` / `not supported on pi <version>:
+ * missing <members>`. The note is feature-specific runtime detail: copy in
+ * regular mode says which clipboard watcher is running, or why none is.
+ */
 export function featureStatus(feature: Feature, runner: FeatureRunner, wanted: boolean): string {
   // The user's choice comes first: a feature turned off on purpose is just off,
   // whatever it found when it last ran.
@@ -22,7 +26,9 @@ export function featureStatus(feature: Feature, runner: FeatureRunner, wanted: b
     return `not supported on pi ${runner.host.version}: missing ${state.missing.join(", ")}`;
   }
   if (state.error) return `off: ${state.error}`;
-  return state.active ? "active" : "off";
+  if (!state.active) return "off";
+  const note = feature.note?.();
+  return note ? `active (${note})` : "active";
 }
 
 function settingItem(feature: Feature, runner: FeatureRunner): SettingItem {

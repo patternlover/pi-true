@@ -12,9 +12,12 @@ import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extensionFactory from "../extensions/index.ts";
 import { getRecord, uninstallPiTrueCopy } from "../src/features/copy/install.ts";
+import { copySessionState, currentWatcher } from "../src/features/copy/index.ts";
+import { applyTuiModeForTest, selectionLayerForTest } from "../src/features/copy/index.ts";
 import { loadHost, piVersion } from "../src/features/copy/surface.ts";
 import { isPatched } from "../src/features/copy/patch.ts";
 import { PI_VERSION } from "../src/host.ts";
+import { FakeTerminal } from "./copy/helpers/fake-terminal.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown | Promise<unknown>;
 type FakeCtx = ReturnType<typeof fakeCtx>["ctx"];
@@ -209,6 +212,56 @@ test("entry: a live TUI from another class turns copy off with one warning", asy
       }
       await fire(handlers, "session_shutdown", ctx);
     } finally {
+      uninstallPiTrueCopy();
+    }
+  });
+});
+
+test("entry: a regular-mode TUI installs the render hooks and starts the clipboard watcher", async () => {
+  await uninstallPiTrueCopy();
+  const surface = await loadHost();
+  await withAgentDir(async (dir) => {
+    const clip = join(dir, "clipboard.txt");
+    writeFileSync(clip, "start", "utf8");
+    const previous = process.env.PI_TRUE_CLIPBOARD_FILE;
+    process.env.PI_TRUE_CLIPBOARD_FILE = clip;
+    const tui = new surface.classes.TuiMainScreen(new FakeTerminal(80, 24), false, undefined);
+    try {
+      const { api, handlers } = fakeApi();
+      await extensionFactory(api);
+      const { ctx, ui } = fakeCtx(tui);
+      await fire(handlers, "session_start", ctx);
+      assert.deepEqual(ui.notices, [], "a regular TUI is supported, not a warning");
+      assert.ok(isPatched(surface.classes.Text.prototype, "render"), "render hooks installed");
+      assert.ok(isPatched(surface.classes.Editor.prototype, "render"), "editor hook installed");
+      assert.ok(
+        !isPatched(surface.classes.TuiAltScreen.prototype, "getActiveSelectionText"),
+        "the fullscreen selection layer is not installed in regular mode",
+      );
+      const state = copySessionState();
+      assert.equal(state.mode, "regular");
+      assert.equal(state.backend, "file");
+      assert.equal(state.note, "regular mode: clipboard watcher, file");
+      assert.ok(currentWatcher(), "the watcher is running");
+
+      // /settings recreates the TUI: the feature follows the mode at runtime.
+      applyTuiModeForTest("fullscreen");
+      assert.equal(copySessionState().mode, "fullscreen");
+      assert.equal(currentWatcher(), undefined, "the watcher stops in fullscreen");
+      assert.equal(copySessionState().note, undefined);
+      assert.equal(selectionLayerForTest(), true, "the selection layer takes over");
+      applyTuiModeForTest("regular");
+      assert.equal(selectionLayerForTest(), false, "the selection layer is removed again");
+      assert.ok(currentWatcher(), "the watcher is back");
+      assert.equal(copySessionState().note, "regular mode: clipboard watcher, file");
+
+      await fire(handlers, "session_shutdown", ctx);
+      assert.equal(currentWatcher(), undefined, "shutdown stops the watcher");
+      assert.ok(!isPatched(surface.classes.Text.prototype, "render"), "copy removed on shutdown");
+      assert.equal(copySessionState().mode, "unknown");
+    } finally {
+      if (previous === undefined) delete process.env.PI_TRUE_CLIPBOARD_FILE;
+      else process.env.PI_TRUE_CLIPBOARD_FILE = previous;
       uninstallPiTrueCopy();
     }
   });

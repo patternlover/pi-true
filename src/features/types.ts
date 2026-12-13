@@ -28,6 +28,12 @@ export interface Feature {
    * feature off with one warning and the others running.
    */
   probe(): string[];
+  /**
+   * Extra detail for the menu's status line while the feature runs, e.g. the
+   * copy mode (`regular mode: clipboard watcher, osascript`). Undefined means
+   * the plain `active`.
+   */
+  note?(): string | undefined;
   start(host: Host, ctx: ExtensionContext): void | Promise<void>;
   /** Undo what start() changed outside pi's own state. Must be idempotent. */
   stop(host: Host): void;
