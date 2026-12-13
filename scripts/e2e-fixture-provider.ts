@@ -3,7 +3,7 @@
  *
  * Loaded with `-e`, next to the extension under test, so a pty-driven pi can
  * render a real assistant transcript with no network: a faux provider streams
- * one fixed Markdown answer (PI_TRUE_COPY_E2E_ANSWER) and reports cost and
+ * one fixed Markdown answer (PI_TRUE_E2E_ANSWER) and reports cost and
  * usage as zero. Every response is the same text, so a retry is harmless.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -13,7 +13,7 @@ const PROVIDER = "e2e";
 const MODEL = "fixture";
 
 export default function (pi: ExtensionAPI): void {
-  const answer = process.env.PI_TRUE_COPY_E2E_ANSWER ?? "e2e fixture answer";
+  const answer = process.env.PI_TRUE_E2E_ANSWER ?? "e2e fixture answer";
   const faux = registerFauxProvider({
     api: "e2e-fixture",
     provider: PROVIDER,
