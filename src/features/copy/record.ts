@@ -94,6 +94,15 @@ export class ProvenanceRecord {
     return this.entries.get(key)?.entry;
   }
 
+  /**
+   * Every recorded key, least recently recorded first. The clipboard watcher
+   * needs the whole set: a partial row (a selection that started or ended
+   * mid-row) is found by suffix/prefix, not by an exact key.
+   */
+  keys(): string[] {
+    return [...this.entries.keys()];
+  }
+
   clear(): void {
     this.entries.clear();
     this.owners = new WeakMap();

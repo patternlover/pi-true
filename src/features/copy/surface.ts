@@ -32,6 +32,8 @@ export interface HostClasses {
   Text: any;
   Editor: any;
   TuiAltScreen: any;
+  /** pi's regular-mode TUI (main screen + scrollback); absent in a pi-tui without regular mode. */
+  TuiMainScreen: any;
   Container: any;
   VStack: any;
   ScrollView: any;
@@ -61,6 +63,7 @@ export async function loadHost(): Promise<PiSurface> {
         Text: classes.Text,
         Editor: classes.Editor,
         TuiAltScreen: classes.TuiAltScreen,
+        TuiMainScreen: (classes as { TuiMainScreen?: unknown }).TuiMainScreen,
         Container: classes.Container,
         VStack: classes.VStack,
         ScrollView: classes.ScrollView,

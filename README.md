@@ -2,8 +2,8 @@
 
 One [pi](https://github.com/earendil-works/pi) package, two fixes that make text behave like text:
 
-- **copy** — in fullscreen mode, a mouse selection copies the text the user sees *as text*, not as
-  screen rows.
+- **copy** — a selection copies the text the user sees *as text*, not as screen rows: in
+  fullscreen pi-true owns the selection, in regular mode it rewrites what the terminal copied.
 - **edit** — pi's input box has a real selection: select with the keyboard or the mouse, then cut,
   copy, delete or type over it, with undo and redo like in any text field.
 
@@ -28,9 +28,22 @@ Both features are on after install. `/true` shows them and writes your choice to
 `~/.pi/agent/pi-true.json` (every feature on when the file is missing or unreadable).
 
 If pi's internals changed and a feature cannot hook them, that feature switches itself off with one
-warning (`pi-true: copy not supported on pi <version>: missing <members>`) and the other keeps
-running. Nothing is ever half-patched: if resolution cannot happen at copy time, pi's original text
-is used.
+warning (`pi-true: copy not supported on pi <version>: missing <members>`, or
+`pi-true: copy failed to start (pi <version> not supported: <member> missing), left off` for a
+target only checked once the mode is known) and the other keeps running. Nothing is ever
+half-patched: if resolution cannot happen at copy time, pi's original text is used.
+
+## Which mode, which copy
+
+| pi mode | who selects and copies | what pi-true does |
+| --- | --- | --- |
+| fullscreen (pi's default, `--tui-mode fullscreen`) | pi-true: the selection is shaped by wraps, cells and tables | copies the logical text at once, with the cell highlight |
+| regular (`--tui-mode regular`, `tuiMode: "regular"`) | the terminal, as in any other CLI | records what it renders and watches the clipboard; a copy made only of recorded rows is rewritten in place |
+| regular over SSH | the terminal on the machine you are sitting at | nothing: that clipboard is not on the host running pi, so the copy stays as the terminal made it |
+
+The tables below are what the clipboard holds in both modes. In regular mode the terminal copies
+first and pi-true rewrites the clipboard a moment later (one clipboard event); anything it does not
+fully recognise is left exactly as the terminal wrote it.
 
 ## copy: selections in the transcript
 
@@ -42,16 +55,22 @@ is used.
 | A range spanning several table cells/rows | TSV of the whole cells covered (rows `\n`, columns `\t`) |
 | Double click inside a table cell | That cell |
 | Triple click inside a table row | That row, as TSV |
-| Anything not recorded (custom renderers, other extensions) | Exactly what pi copies today |
+| Anything not recorded (custom renderers, other extensions) | Exactly what pi (fullscreen) or the terminal (regular) copied |
 
-Tables are selected by cells: a drag that starts inside a cell selects that cell while the pointer
-stays in it and a rectangle of whole cells once it leaves (clamped to the table), and the highlight
-shows exactly the cell text the gesture copies — never a border, a margin or a neighbouring cell.
+In fullscreen, tables are selected by cells: a drag that starts inside a cell selects that cell
+while the pointer stays in it and a rectangle of whole cells once it leaves (clamped to the table),
+and the highlight shows exactly the cell text the gesture copies — never a border, a margin or a
+neighbouring cell. In regular mode the terminal selects whatever it selects; the clipboard rewrite
+maps a selection that stays inside one cell to that cell and a wider one to the rectangle of covered
+cells, so the double/triple-click rows above hold there too.
 
 The input box is handled by the edit feature below; when edit is off, copy joins its soft wraps with
 the same rule as the transcript.
 
 ## edit: the input box
+
+All of these work in fullscreen and in regular mode. In regular mode the terminal owns the mouse, so
+the keyboard keys are the way to select in the box; the mouse rows below are fullscreen gestures.
 
 | Key | Does |
 | --- | --- |
@@ -106,18 +125,22 @@ it for the box.
 ## `/true`
 
 One row per feature with `on`/`off`, the selected row's description saying `active`, `off`, or
-`not supported on pi <version>: missing <members>`, and a last line with both versions:
+`not supported on pi <version>: missing <members>`, and a last line with both versions. In regular
+mode the Copy row says how copy works there and why, when it does not:
 
 ```text
  pi-true
 → Copy  on
   Edit  on
 
-  active
+  active (regular mode: clipboard watcher, osascript)
 
   enter/space to change · escape/ctrl+c to cancel
  pi 1.9.1 · pi-true 0.2.0
 ```
+
+A regular-mode session with no usable clipboard (§ Limitations) says
+`active (regular mode: no clipboard watcher (over SSH the clipboard is on the client))`.
 
 Toggling applies immediately (patches installed or removed, editor replaced or restored) and is
 written to the preferences file.
@@ -143,12 +166,16 @@ The version is the git tag; `version` in package.json is only what `/true` shows
 ## How it works
 
 **copy** records provenance while pi renders (a bounded LRU keyed by the row text pi would copy);
-when pi builds the selection text, the record is consulted to rebuild the logical text. Patched
+when pi builds the selection text, the record is consulted to rebuild the logical text. In regular
+mode there is no selection to build: the same record is compared with the system clipboard instead
+(`text-resolve.ts`), and a recognised copy is written back through pi's own clipboard write. Patched
 internals: `Markdown.prototype.renderBlock` / `wrapCellText`, `Text.prototype.render`,
-`Editor.prototype.render` / `layoutText`, and on `TuiAltScreen.prototype`:
+`Editor.prototype.render` / `layoutText`, and — fullscreen only — on `TuiAltScreen.prototype`:
 `getActiveSelectionText`, `getSelectionBounds`, `getSelectionColumns`, `getWordSelection`,
 `getLineSelection` (the last four shape the selection itself, so the highlight and the copied text
-agree). At `session_start` it also checks that the live TUI is an instance of the class it patched.
+agree). At `session_start` it checks that the live TUI is an instance of the class it patched —
+`TuiAltScreen` in fullscreen, `TuiMainScreen` in regular mode — and which mode it is in, so regular
+mode gets the render hooks and the clipboard watcher instead of the selection layer.
 
 **edit** is a `CustomEditor` subclass set with `ctx.ui.setEditorComponent`. It keeps an anchor next
 to pi's cursor, paints the range over pi's own render, and reuses pi's undo stack (adding a redo
@@ -186,9 +213,18 @@ buttons, action menus, settings) is deliberately not part of this package.
   blocks, HTML blocks, horizontal rules, and images copy as they do today.
 - The record is keyed by row text, so two different rows with identical text share one entry (last
   render wins).
-- copy is fullscreen only: in non-fullscreen mode selection belongs to the terminal, and pi-true does
-  not interfere. edit needs a terminal that can show a hardware cursor for the bar; otherwise the box
-  paints a block in the accent.
+- Regular mode copies through the clipboard, so only rows still in the record can be rewritten: the
+  last 16 384 rendered rows (4 096 in fullscreen). A copy that mixes recorded rows with rows pi-true
+  did not record — another extension's output, an evicted row, a terminal that reindents what it
+  copies — is left exactly as the terminal made it. The rewrite lands one clipboard event after the
+  copy, so pasting immediately can beat it.
+- Only copies made while pi's terminal has focus are touched (terminal focus reports); a copy in
+  another app is never rewritten, even if its text matches a pi row.
+- The watcher needs a clipboard it can read and write: `osascript` on macOS, `wl-paste` on Wayland,
+  `xclip`/`xsel` on X11, PowerShell on Windows. Over SSH, and on a Linux box with none of those
+  tools, regular-mode copy stays the terminal's (the `/true` row says why).
+- edit needs a terminal that can show a hardware cursor for the bar; otherwise the box paints a
+  block in the accent.
 
 ## Development
 
@@ -201,6 +237,7 @@ npm run test:e2e:editor     # drag over a wrapped input-box line: copy joins it,
 npm run test:e2e:edit       # shift+option+left, option+x, option+z in the box
 npm run test:e2e:transcript # a fixture answer (paragraph, user message, table), every gesture
 npm run test:e2e:menu       # /true renders both rows, a toggle is persisted
+npm run test:e2e:regular    # regular mode: the clipboard watcher, the /true note, edit's keys
 ```
 
 Integration tests import `@earendil-works/pi-tui` through the bare specifier — the same mapping pi

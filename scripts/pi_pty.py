@@ -200,12 +200,16 @@ class PiSession:
         env_extra: dict[str, str] | None = None,
         pi_true: dict | None = None,
         verbose: bool = False,
+        tui_mode: str = "fullscreen",
     ) -> None:
         self.cols = cols
         self.rows = rows
         self.extensions = extensions
         self.extra_args = extra_args or []
         self.env_extra = env_extra or {}
+        # "fullscreen" (default) or "regular": regular mode leaves selection and
+        # copy to the terminal, which is what the clipboard watcher exists for.
+        self.tui_mode = tui_mode
         # Preferences written to <agent dir>/pi-true.json before pi starts, so one
         # script can drive both features on/off without touching the real file.
         self.pi_true = pi_true
@@ -258,7 +262,7 @@ class PiSession:
             args += ["-e", extension]
         args += [
             "--tui-mode",
-            "fullscreen",
+            self.tui_mode,
             "--no-session",
             # Isolate: the test must not read or write the user's pi config.
             "--agent-dir",

@@ -34,7 +34,12 @@ interface LayoutCapture {
 /** Last layoutText result per editor: set in render(), consumed once. */
 const captures = new WeakMap<object, LayoutCapture>();
 
-export function installEditorHooks(classes: HostClasses, record: ProvenanceRecord, utils: TuiUtils): void {
+export function installEditorHooks(
+  classes: HostClasses,
+  record: ProvenanceRecord,
+  utils: TuiUtils,
+  onEditorTui?: (tui: unknown) => void,
+): void {
   const proto = classes.Editor.prototype;
 
   patch(proto, "layoutText", (original) => function (this: any, width: number) {
@@ -48,6 +53,13 @@ export function installEditorHooks(classes: HostClasses, record: ProvenanceRecor
   });
 
   patch(proto, "render", (original) => function (this: any, width: number) {
+    // The editor holds the live TUI (pi's stable proxy, whose target changes
+    // when /settings switches mode): this is where a mode change is noticed.
+    try {
+      onEditorTui?.(this.tui);
+    } catch {
+      // Failure policy: never break pi's rendering.
+    }
     const result = original.call(this, width);
     try {
       recordEditorRender(this, record, utils, result, width);
