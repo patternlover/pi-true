@@ -7,7 +7,7 @@
 
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
-import { missingMembers } from "../../shared/host.ts";
+import { missingMembers } from "../../host.ts";
 import { FALLBACK_STYLE, type Style } from "../../shared/style.ts";
 import { wordRangeAt } from "../../shared/word.ts";
 import {
@@ -58,9 +58,10 @@ const EXTEND: Array<[string[], string]> = [
 	[["shift+super+down"], "docEnd"],
 ];
 
-const REQUIRED = [
-	"state",
-	"undoStack",
+// Methods live on the prototype (the feature probe can check them before any
+// editor exists); fields exist only on an instance, so the editor checks them
+// when pi builds one.
+const REQUIRED_METHODS = [
 	"pushUndoSnapshot",
 	"undo",
 	"submitValue",
@@ -75,15 +76,27 @@ const REQUIRED = [
 	"handleMouse",
 	"exitHistoryBrowsing",
 	"cancelAutocomplete",
+];
+
+const REQUIRED_FIELDS = [
+	"state",
+	"undoStack",
 	"renderedVisibleLineCount",
 	"scrollOffset",
 	"lastWidth",
 	"paddingX",
 ];
 
+const REQUIRED = [...REQUIRED_FIELDS, ...REQUIRED_METHODS];
+
 /** Names of Editor internals this file needs that the installed pi does not have. */
 export function probeEditor(instance: unknown): string[] {
 	return missingMembers(instance, REQUIRED);
+}
+
+/** The feature probe: the prototype side, checkable before pi builds an editor. */
+export function probeEditorClass(proto: object): string[] {
+	return missingMembers(proto, REQUIRED_METHODS).map((name) => `Editor.prototype.${name}`);
 }
 
 /** What the editor needs from the extension host. */
@@ -95,13 +108,21 @@ export interface EditorHost {
 }
 
 const any = (x: unknown) => x as any;
-const matchesAny = (data: string, keys: string[]) => keys.some((k) => matchesKey(data, k));
+const matchesAny = (data: string, keys: string[]) => keys.some((k) => matchesKey(data, k as any));
+
+// pi-tui's types mark the Editor members this feature overrides (undo,
+// submitValue, pushUndoSnapshot) private, which a subclass cannot override in
+// TypeScript even though the members exist at runtime. Extending through an
+// `any` constructor keeps the class honest about that: every member it declares
+// is checked, the private base members are reached the way the rest of this
+// file reaches them.
+const BaseEditor = CustomEditor as unknown as new (tui: any, theme: any, keybindings: any, options?: any) => any;
 const graphemes = new Intl.Segmenter();
 
 type VisualLine = { logicalLine: number; startCol: number; length: number };
 type Span = { c0: number; c1: number; on: string };
 
-export class TrueEditEditor extends CustomEditor {
+export class TrueEditEditor extends BaseEditor {
 	anchor: Pos | null = null;
 	private redoStack: unknown[] = [];
 	private dragging = false;
