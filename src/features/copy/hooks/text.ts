@@ -3,7 +3,7 @@
  * The derived wrap structure is verified against the actual rendered lines
  * before anything is recorded.
  */
-import type { HostClasses, TuiUtils } from "../host.ts";
+import type { HostClasses, TuiUtils } from "../surface.ts";
 import type { ProvenanceRecord } from "../record.ts";
 import { patch } from "../patch.ts";
 import { getMemo, setMemo } from "../memo.ts";

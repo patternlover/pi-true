@@ -13,7 +13,7 @@
  * Every derived row is compared against the row pi rendered before anything is
  * recorded (mismatch -> nothing recorded -> pi's original copy).
  */
-import type { HostClasses, TuiUtils } from "../host.ts";
+import type { HostClasses, TuiUtils } from "../surface.ts";
 import type { ProvenanceRecord } from "../record.ts";
 import { patch } from "../patch.ts";
 import { getMemo, setMemo } from "../memo.ts";

@@ -1,7 +1,7 @@
 /** Feature (c): table selections — integration against installed pi-tui. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPiTrueCopy, uninstallPiTrueCopy } from "../src/install.ts";
+import { installPiTrueCopy, uninstallPiTrueCopy } from "../../src/features/copy/install.ts";
 import {
   clickAndCopy,
   highlightSpans,

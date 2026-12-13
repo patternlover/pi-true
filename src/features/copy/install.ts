@@ -3,7 +3,14 @@
  * failure policy), then patch all-or-nothing. On any failure nothing is
  * patched and the caller shows ONE warning. Uninstall restores the originals.
  */
-import { loadHost, piVersion, UNKNOWN_VERSION, type Host } from "./host.ts";
+import {
+  loadHost,
+  loadedSurface,
+  piVersion,
+  surfaceFailure,
+  UNKNOWN_VERSION,
+  type PiSurface,
+} from "./surface.ts";
 import { ProvenanceRecord } from "./record.ts";
 import { isPatched, patch, unpatch, type Target } from "./patch.ts";
 import { installMarkdownHooks } from "./hooks/markdown.ts";
@@ -30,7 +37,7 @@ export async function isPatchedTui(tui: unknown): Promise<boolean> {
   return typeof host.classes.TuiAltScreen === "function" && tui instanceof host.classes.TuiAltScreen;
 }
 
-export const WARNING_PREFIX = "pi-true-copy";
+export const WARNING_PREFIX = "pi-true";
 
 export function warningMessage(result: InstallResult): string {
   return `${WARNING_PREFIX}: pi ${result.version} not supported, copy unchanged`;
@@ -44,12 +51,16 @@ interface TargetSpec {
   methods: Array<[name: string, arity: number]>;
 }
 
-export function verifyTargets(host: Host): string | null {
-  const { classes, utils } = host;
-  for (const name of ["Markdown", "Text", "Editor", "TuiAltScreen"] as const) {
-    if (typeof classes[name] !== "function") return `@earendil-works/pi-tui ${name} missing`;
-  }
-  const specs: TargetSpec[] = [
+export interface TargetProblem {
+  /** The member as the menu and the warning name it: `Text.prototype.render`. */
+  member: string;
+  /** The full sentence the failure policy prints. */
+  detail: string;
+}
+
+function specsOf(surface: PiSurface): TargetSpec[] {
+  const { classes } = surface;
+  return [
     {
       className: "Markdown",
       proto: classes.Markdown.prototype,
@@ -84,21 +95,48 @@ export function verifyTargets(host: Host): string | null {
       ],
     },
   ];
-  for (const spec of specs) {
+}
+
+/** Every target this pi does not have with the expected shape. */
+function targetProblems(surface: PiSurface): TargetProblem[] {
+  const problems: TargetProblem[] = [];
+  for (const name of ["Markdown", "Text", "Editor", "TuiAltScreen"] as const) {
+    if (typeof surface.classes[name] !== "function") {
+      problems.push({ member: name, detail: `@earendil-works/pi-tui ${name} missing` });
+    }
+  }
+  for (const spec of specsOf(surface)) {
+    if (typeof (surface.classes as unknown as Record<string, unknown>)[spec.className] !== "function") continue;
     for (const [name, arity] of spec.methods) {
+      const member = `${spec.className}.prototype.${name}`;
       const fn = (spec.proto as Record<string, unknown>)[name];
       if (typeof fn !== "function") {
-        return `${spec.className}.prototype.${name} missing`;
-      }
-      if ((fn as (...args: unknown[]) => unknown).length !== arity) {
-        return `${spec.className}.prototype.${name} arity changed (expected ${arity})`;
+        problems.push({ member, detail: `${member} missing` });
+      } else if ((fn as (...args: unknown[]) => unknown).length !== arity) {
+        problems.push({ member, detail: `${member} arity changed (expected ${arity})` });
       }
     }
   }
-  for (const [name, fn] of Object.entries(utils) as Array<[string, unknown]>) {
-    if (typeof fn !== "function") return `pi-tui util ${name} missing`;
+  for (const [name, fn] of Object.entries(surface.utils) as Array<[string, unknown]>) {
+    if (typeof fn !== "function") problems.push({ member: name, detail: `pi-tui util ${name} missing` });
   }
-  return null;
+  return problems;
+}
+
+/**
+ * The copy feature's probe: members of this pi the hooks need and do not find.
+ * Synchronous by contract; the entry point awaits loadHost() before probing, so
+ * a failed import is reported here instead of throwing.
+ */
+export function probeCopy(): string[] {
+  const surface = loadedSurface();
+  if (!surface) return [surfaceFailure() ?? "@earendil-works/pi-tui"];
+  return targetProblems(surface).map((problem) => problem.member);
+}
+
+/** The full failure sentence for the first broken target, or null when all match. */
+export function verifyTargets(surface: PiSurface): string | null {
+  return targetProblems(surface)[0]?.detail ?? null;
 }
 
 /**
@@ -108,9 +146,9 @@ export function verifyTargets(host: Host): string | null {
  */
 export async function installPiTrueCopy(): Promise<InstallResult> {
   if (installed) return { ok: true, version: cachedVersion };
-  let host: Host;
+  let surface: PiSurface;
   try {
-    host = await loadHost();
+    surface = await loadHost();
   } catch (error) {
     return {
       ok: false,
@@ -119,7 +157,7 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
     };
   }
   const version = await piVersion();
-  const failure = verifyTargets(host);
+  const failure = verifyTargets(surface);
   if (failure) {
     return { ok: false, reason: failure, version };
   }
@@ -130,17 +168,18 @@ export async function installPiTrueCopy(): Promise<InstallResult> {
     if (isPatched(proto, name)) patches.push([proto, name]);
   };
   try {
-    installMarkdownHooks(host.classes, record, host.utils);
-    track(host.classes.Markdown.prototype, "wrapCellText");
-    track(host.classes.Markdown.prototype, "renderBlock");
-    installTextHooks(host.classes, record, host.utils);
-    track(host.classes.Text.prototype, "render");
-    installEditorHooks(host.classes, record, host.utils);
-    track(host.classes.Editor.prototype, "render");
-    track(host.classes.Editor.prototype, "layoutText");
-    installAltScreenHooks(host.classes, record, host.utils);
+    installMarkdownHooks(surface.classes, record, surface.utils);
+    installMarkdownHooks(surface.classes, record, surface.utils);
+    track(surface.classes.Markdown.prototype, "wrapCellText");
+    track(surface.classes.Markdown.prototype, "renderBlock");
+    installTextHooks(surface.classes, record, surface.utils);
+    track(surface.classes.Text.prototype, "render");
+    installEditorHooks(surface.classes, record, surface.utils);
+    track(surface.classes.Editor.prototype, "render");
+    track(surface.classes.Editor.prototype, "layoutText");
+    installAltScreenHooks(surface.classes, record, surface.utils);
     for (const name of ["getActiveSelectionText", "getSelectionColumns", "getSelectionBounds", "getWordSelection", "getLineSelection"]) {
-      track(host.classes.TuiAltScreen.prototype, name);
+      track(surface.classes.TuiAltScreen.prototype, name);
     }
   } catch (error) {
     // All-or-nothing: remove anything that got applied.

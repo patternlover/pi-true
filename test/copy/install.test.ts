@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadHost, piVersion, resetHostCache } from "../src/host.ts";
+import { loadHost, piVersion, resetHostCache } from "../../src/features/copy/surface.ts";
 import {
   installPiTrueCopy,
   isPatchedTui,
@@ -8,8 +8,8 @@ import {
   verifyTargets,
   warningMessage,
   getRecord,
-} from "../src/install.ts";
-import { isPatched, unpatch } from "../src/patch.ts";
+} from "../../src/features/copy/install.ts";
+import { isPatched, unpatch } from "../../src/features/copy/patch.ts";
 
 test("host loads pi-tui through the bare specifier", async () => {
   resetHostCache();
@@ -103,7 +103,7 @@ test("install is idempotent", async () => {
     const second = await installPiTrueCopy();
     assert.equal(second.ok, true);
     assert.equal(host.classes.Text.prototype.render, patched, "no double patch");
-    assert.equal((patched as any)[Symbol.for("pi-true-copy.patched")], before, "patched exactly once");
+    assert.equal((patched as any)[Symbol.for("pi-true.patched")], before, "patched exactly once");
   } finally {
     uninstallPiTrueCopy();
   }
@@ -131,5 +131,5 @@ test("unpatch is a safe no-op on unpatched members", async () => {
 
 test("warning message matches the DESIGN failure policy text", async () => {
   const message = warningMessage({ ok: false, reason: "x", version: "1.9.0" });
-  assert.equal(message, "pi-true-copy: pi 1.9.0 not supported, copy unchanged");
+  assert.equal(message, "pi-true: pi 1.9.0 not supported, copy unchanged");
 });

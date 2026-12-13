@@ -3,7 +3,7 @@
  * function carries a marker pointing at the original; patching an already
  * patched member is a no-op and unpatch restores the original.
  */
-const PATCHED = Symbol.for("pi-true-copy.patched");
+const PATCHED = Symbol.for("pi-true.patched");
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -17,7 +17,7 @@ export function isPatched(target: Target, name: string): boolean {
 export function patch(target: Target, name: string, build: (original: any) => any): void {
   const original = target[name];
   if (typeof original !== "function") {
-    throw new Error(`pi-true-copy: ${String(name)} is not a function`);
+    throw new Error(`pi-true: ${String(name)} is not a function`);
   }
   if (original[PATCHED] !== undefined) return; // idempotent
   const replacement = build(original);

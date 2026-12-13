@@ -1,7 +1,7 @@
 /** Feature (a): soft wraps in Markdown components — integration against installed pi-tui. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPiTrueCopy, uninstallPiTrueCopy } from "../src/install.ts";
+import { installPiTrueCopy, uninstallPiTrueCopy } from "../../src/features/copy/install.ts";
 import { lastContentRowIndex } from "./helpers/alt-screen.ts";
 import {
   setupAltScreen,

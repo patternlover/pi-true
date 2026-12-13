@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { installPiTrueCopy, uninstallPiTrueCopy } from "../src/install.ts";
+import { installPiTrueCopy, uninstallPiTrueCopy } from "../../src/features/copy/install.ts";
 import {
   setupAltScreen,
   buildChatLayout,

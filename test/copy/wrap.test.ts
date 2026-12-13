@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadHost } from "../src/host.ts";
-import { analyzeSegment, wrapLogicalLines } from "../src/wrap.ts";
+import { loadHost } from "../../src/features/copy/surface.ts";
+import { analyzeSegment, wrapLogicalLines } from "../../src/features/copy/wrap.ts";
 
 const host = await loadHost();
 const utils = host.utils;

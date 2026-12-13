@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ProvenanceRecord, type TableGrid } from "../src/record.ts";
-import { resolveSelection, resolveProse } from "../src/resolve.ts";
-import { assembleTsv } from "../src/tsv.ts";
+import { ProvenanceRecord, type TableGrid } from "../../src/features/copy/record.ts";
+import { resolveSelection, resolveProse } from "../../src/features/copy/resolve.ts";
+import { assembleTsv } from "../../src/features/copy/tsv.ts";
 
 function tableGrid(): TableGrid {
   return {
