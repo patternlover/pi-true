@@ -1,6 +1,28 @@
-# pi-true-copy — design
+# pi-true — design
 
-Verified against `@earendil-works/pi-tui` 1.9.0 on 2026-12-10 and 1.9.1 on 2026-12-11.
+Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13.
+
+One pi package, two features: **copy** (a mouse selection copies text, not screen rows) and **edit**
+(pi's input box has a real selection). They share one entry point, one host, one preferences file and
+one `/true` menu, and one compatibility suite that a pi release breaks first.
+
+## Package layout
+
+```text
+extensions/index.ts       the only export default: host, settings, features, /true
+src/host.ts               Host (clipboard, theme style, warnings, cursor, settings) + versions
+src/settings.ts           ~/.pi/agent/pi-true.json
+src/menu.ts               /true: a SettingsList over the features
+src/features/types.ts     the Feature contract
+src/features/runner.ts    probe/start/stop, isolation, toggles, persistence
+src/features/copy/        the copy fix (hooks, record, resolver, selection layer)
+src/features/edit/        the input box editor
+src/shared/               style, cursor, word rule — what both features read
+test/<feature>/           tests per feature; test/*.test.ts for the package itself
+```
+
+A feature is a folder in `src/features/` exporting a `Feature` plus one line in `FEATURES`
+(`extensions/index.ts`).
 
 ## Module lookup
 
@@ -14,45 +36,75 @@ guessing, no deep `dist/` imports, no environment override. Outside pi the same 
 resolve to the devDependency, so the tests exercise the same code path as the extension.
 
 Pi-tui's index is the whole usable surface: `Markdown`, `Text`, `Editor`, `TuiAltScreen`,
-`VStack`, `ScrollView`, `Container`, and the utils `wrapTextWithAnsi`,
+`VStack`, `ScrollView`, `Container`, `SettingsList`, and the utils `wrapTextWithAnsi`,
 `stripTerminalSequences`, `visibleWidth`. `wordWrapLine` and `getScrollViewBox` are *not*
 exported, so the hooks no longer depend on them (see the hook table).
 
 ## Version
 
 `VERSION`, re-exported by `@earendil-works/pi-coding-agent`, and nothing else. When the export is
-missing the version is `unknown`; the filesystem is never consulted.
+missing the version is `unknown`; the filesystem is never consulted. pi-true's own version (shown in
+the menu) is read once from the package's `package.json` relative to `import.meta.url`.
 
-## Goal
+## The feature contract
 
-In pi's fullscreen mode, a mouse selection copies the text the user sees *as text*, not as
-screen rows. No UI: no buttons, menus, chips or settings. Select, and the clipboard is right.
+```ts
+interface Feature {
+  name: "copy" | "edit";
+  title: string;
+  description: string;
+  level: 2 | 3 | 4;
+  probe(): string[];                                   // missing members; empty = supported
+  start(host: Host, ctx: ExtensionContext): void | Promise<void>;
+  stop(host: Host): void;                              // idempotent
+}
+```
 
-| Selection over | Clipboard gets |
-| --- | --- |
-| Prose wrapped by terminal width (assistant, user message, thinking) | Wraps joined with the whitespace the wrapper dropped (`" "`, or `""` for CJK / long tokens); real newlines kept |
-| Wrapped line inside a code block | The source line, whole |
-| The editor (input box) | Same rule: soft wraps joined, real newlines kept |
-| Text inside one table cell | That cell's text, cell-internal wraps joined |
-| A range spanning several table cells/rows | TSV of the whole cells covered (rows `\n`, columns `\t`) |
-| Double click inside a table cell | That cell |
-| Triple click inside a table row | That row, as TSV |
-| Anything not recorded (custom renderers, other extensions) | Exactly what pi copies today |
+- `level` says how deep the feature reaches into pi: **2** public API only, **3** classes pi-tui
+  exports, **4** private members of those classes (instance fields, prototype methods, their arity).
+  Both features are level 4 today: copy patches private prototype methods, edit reads private Editor
+  fields.
+- `probe()` runs before `start()` and is synchronous. copy's is satisfied by the pi-tui import the
+  entry point awaits before registering handlers (pi awaits an async factory, docs/extensions.md);
+  edit's checks the `CustomEditor` prototype and then checks instance fields on the first editor pi
+  builds, because those fields exist only on an instance.
+- The runner calls `probe()`; a non-empty result, or a `start()` that throws, leaves **that** feature
+  off with **one** warning naming it, and the other features still start. Nothing is half-applied:
+  copy's install is all-or-nothing, and a failed edit leaves pi's default editor.
+- `stop()` undoes what `start()` changed outside pi's own state: copy unpatches the prototypes, edit
+  restores the default editor (only if our factory is still the installed one).
 
-Tables are selected by cells, not by screen characters: the highlight of a
-gesture above is exactly the text the gesture copies. A drag that starts in a
-cell selects that cell while the pointer stays inside it and a rectangle of
-whole cells once it leaves, clamped to the table's first and last row and
-column. Borders, margins and cell padding never reach the copied text.
+## Preferences
 
-Upstream will not fix this in core (earendil-works/pi #5931, #8019, #11997, closed not planned).
+`~/.pi/agent/pi-true.json` (pi's agent dir via `getAgentDir()`, else `~/.pi/agent`; the path is
+injectable for tests):
 
-## Mechanism: record at render, resolve at copy
+```json
+{ "features": { "copy": true, "edit": true } }
+```
+
+Both features are on by default. A missing file, unreadable JSON, or a value that is not a boolean
+means the default for that feature; unknown keys are dropped. Writes are atomic: a temporary file
+next to the target, then a rename. A toggle stores the **preference**, not the outcome — a feature
+this pi cannot support stays wanted, so a later pi release turns it on without the user repeating the
+choice.
+
+## `/true`
+
+`ctx.ui.custom` with a `SettingsList` (`@earendil-works/pi-tui`), themed with
+`getSettingsListTheme()`. One row per feature, values `on`/`off`; the description of the selected row
+is its status: `active`, `off`, `off: <why start failed>`, or
+`not supported on pi <version>: missing <members>`. The last line carries `pi 1.9.1 · pi-true 0.2.0`.
+Enter/space cycles on/off: the runner stops or starts the feature at once, updates the row, and writes
+the preferences file. Escape closes. The command is registered once; its handler reads the live
+session, so a reload or a new session does not stale it. No other UI anywhere.
+
+## copy: record at render, resolve at copy
 
 Never guess from the copied text. While pi renders, record provenance for the rows it emits;
 when pi builds the selection text, consult the record.
 
-Hook points (all private, all checked at install):
+Hook points (all private, all checked before install):
 
 | Hook | Records |
 | --- | --- |
@@ -86,13 +138,13 @@ whitespace trimmed), held in a bounded LRU (capacity 4096) so it cannot grow wit
 entry is owned by the render site that recorded it; a re-render retracts that owner's previous
 entries. Two rows with identical text share one entry, and the last render wins.
 
-## Selection layer: cells, not characters
+## copy: selection layer, cells not characters
 
 The text layer alone cannot make tables feel like cells, because pi shapes the
 highlight and the copied text from the same selection: a character rectangle
 paints characters, and a double click selects a word. So the four selection
 members above are patched too, and they all read one plan computed from the
-record (`src/table-select.ts`):
+record (`src/features/copy/table-select.ts`):
 
 - The anchor point's content row is looked up in the record. Only a
   `tableRow` entry inside a column x-range makes a plan; a press on prose, on a
@@ -124,8 +176,11 @@ decoration prefix of the next row first (`│ `, list indent, padding margin), o
 margins produce doubled spaces; `nextKey` is checked at resolve time, so a different following
 row never joins. Prefixes are stripped only when the selection starts at column 0.
 
-A drag over the editor rows is an ordinary screen selection (a plain click moves the cursor), so
-the input box goes through the same record and resolve path, not a separate mechanism.
+A drag over the editor rows is an ordinary screen selection for pi (a plain click moves the cursor),
+so when the edit feature is off the input box goes through the same record and resolve path, not a
+separate mechanism. When edit is on, the editor handles the drag itself and pi's selection never sees
+those rows; copy's editor hook keeps recording (harmless) so turning edit off mid-session needs no
+reinstall.
 
 Tables reached without a selection plan (a gesture that started outside a cell, or a record
 retracted by a re-render) still resolve from the rows: the columns copied are the intersection,
@@ -133,49 +188,89 @@ over the selected rows, of the cell x-ranges the selection touches; a row with n
 constrains nothing. Rows are joined with `\n`, cells with `\t`, and a selection mixing recorded
 and unrecorded rows falls back to pi's text.
 
+## edit: a real selection in the input box
+
+A `CustomEditor` subclass set with `ctx.ui.setEditorComponent`. It keeps an anchor next to pi's
+cursor, paints the range over pi's own render, and reuses pi's undo stack (adding a redo stack next
+to it). If another extension has already replaced the editor, edit does not start and says so in one
+warning.
+
+- Keys: option for everything (undo, redo, cut, copy, select all, word/paragraph selection), as cmd in
+  a Mac app. `ctrl+arrows` are macOS Spaces, and option+letter types a symbol on non-U.S. layouts, so
+  the README lists five Ghostty keybinds that send alt; `ctrl+z` is pi's suspend again,
+  `ctrl+x`/`ctrl+c` stay as aliases that act only on a selection.
+- Undo reuses pi's undo stack; redo is a second stack cleared by any new edit.
+- Colors come from the theme tokens at every render (`selectedBg`, `accent`), so `/theme` applies at
+  once. The cursor is the terminal's own cursor as a bar: `src/shared/cursor.ts` (`BarCursor`, one per
+  session on the Host) sends `CSI 5 SP q` and `OSC 12;#accent`, and on shutdown/exit restores shape,
+  color and pi's setting. herdr 0.9.5 has no per-pane cursor color, so inside it the bar takes the
+  terminal's `cursor-color`.
+- The editor reaches Editor members that are private in the TypeScript types (`state`, `undoStack`,
+  `buildVisualLineMap`, ...). The prototype ones are the feature probe; the instance ones are checked
+  on the first editor pi builds, which restores the default editor and warns once if any is missing.
+- Paste markers (`[paste #1 +20 lines]`) are atomic: a selection that touches one takes the whole
+  marker, and copy expands it to the pasted text.
+
+## Interplay between copy and edit
+
+- edit on: a press inside the input box is consumed by the editor (`handleMouse`), so the transcript
+  selection never starts there; the drag is a real selection and copy on release puts the logical
+  text on the clipboard.
+- edit off: the same drag is pi's screen selection, and copy's editor record joins the soft wraps of
+  the box, exactly as before the merge.
+- Both combinations are covered by the pty e2e and by the unit tests, and both are switchable at
+  runtime from `/true` (copy re-installs its idempotent patches; edit swaps the editor factory).
+
 ## Failure policy
 
-- Each hook verifies its target exists and has the expected arity/shape before patching.
+- copy checks every hook target for existence and arity/shape before patching (`verifyTargets`), then
+  patches all-or-nothing. A mismatch leaves the feature off, one warning
+  (`pi-true: copy not supported on pi <version>: missing <members>`), and pi's copy behavior intact.
 - The editor's private field shape (`state`, `scrollOffset`, `renderedVisibleLineCount`) is
   checked at record time, not at install: a mismatch silently skips recording for those rows
-  (pi's copy stays) instead of raising the warning, which still covers a missing class or hooked
-  method and a changed arity.
-- Runtime self-check at `session_start`: the extension asks for the live TUI instance and
+  (pi's copy stays).
+- Runtime self-check at `session_start` for copy: the extension asks for the live TUI instance and
   confirms it is an instance of the `TuiAltScreen` we patched. The extension context exposes no
-  `tui` field (pi 1.9.0 `ExtensionContext`), so the only documented handle is the factory
-  argument of a UI method: `ctx.ui.setWidget(key, (tui) => …)` hands over the live instance and
-  returns nothing to await, so the probe sets a widget that renders no rows, reads the instance,
-  and removes the widget in the same tick (`custom()` would take keyboard focus). Mismatch — a
-  second copy of pi-tui, or a non-fullscreen TUI such as `--tui-mode regular` where the terminal
-  owns selection — warns once with the same message and unpatches everything. In print/json/rpc
-  modes there is no TUI to inspect and the check is skipped.
-- The selection layer reads two instance fields the prototype does not show
-  (`selectionAnchor`, `selectionFocus`). They are checked at selection time: a
-  missing or rescaled field yields no plan, so the gesture stays pi's own
-  instead of raising the install warning.
-- If any hook fails: patch nothing, show one warning (`pi-true-copy: pi <version> not supported,
-  copy unchanged`), and leave pi's copy behavior intact. Never partially patched.
-- If resolution throws at copy time: return the original text.
-- Reload-safe: patches are idempotent (marker symbol on the patched function), removed on
-  extension shutdown.
+  `tui` field (pi 1.9.1 `ExtensionContext`), so the only documented handle is the factory argument of
+  a UI method: `ctx.ui.setWidget(key, (tui) => …)` hands over the live instance and returns nothing to
+  await, so the probe sets a widget that renders no rows, reads the instance, and removes the widget
+  in the same tick (`custom()` would take keyboard focus). A mismatch — a second copy of pi-tui, or a
+  non-fullscreen TUI such as `--tui-mode regular` where the terminal owns selection — unpatches
+  everything and leaves the feature off with one warning. In print/json/rpc modes there is no TUI to
+  inspect and the check is skipped.
+- The selection layer reads two instance fields the prototype does not show (`selectionAnchor`,
+  `selectionFocus`). They are checked at selection time: a missing or rescaled field yields no plan,
+  so the gesture stays pi's own.
+- If resolution throws at copy time, pi's original text is returned. If edit's paint throws, pi's
+  render output is returned unchanged.
+- Reload-safe: copy's patches are idempotent (marker symbol on the patched function) and removed on
+  stop; edit restores the editor only if it is still ours. A toggle at runtime runs exactly the same
+  start/stop path as a session start.
 
 ## Tests (the compatibility contract)
 
-1. **Unit** — pure functions: wrap-pair recording, joiner detection, TSV assembly, and the table
-   selection geometry (columns, cell rows, block bounds, plans, cell/row text, highlight trim).
+1. **Unit** — pure functions: wrap-pair recording, joiner detection, TSV assembly, the table
+   selection geometry, the edit range/clipboard functions, settings load/save, and the feature
+   runner (a failing probe or start isolates one feature; a toggle stops/starts and persists).
 2. **Integration against installed pi-tui** — render real `Markdown`/`Text`/`Editor` at several
    widths into a `TuiAltScreen` with a fake terminal, drive selection with mouse events (drag,
    double click, triple click), assert the string handed to `copySelection` and the reverse-video
-   runs pi painted for the highlight. This is what a new pi release breaks first.
+   runs pi painted for the highlight; drive a real `TrueEditEditor` with keys and mouse events. The
+   `/true` menu is rendered for real with a `SettingsList` and a toggle is asserted. This is what a
+   new pi release breaks first.
 3. **E2E** (`npm run test:e2e`, python3 stdlib `pty`, not part of `npm test`) — spawns the
    installed `pi` with `-e ./extensions/index.ts --tui-mode fullscreen` in an isolated config dir
    (`--agent-dir`/`--session-dir` in a temp dir, discovery flags off, so the user's pi config is
    never read or written), reconstructs the screen from the output stream with a small VT parser,
-   drives SGR mouse gestures, and reads the copy back from pi's OSC 52 write
-   (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Two scripts, one harness (`scripts/pi_pty.py`):
+   drives SGR mouse gestures and key sequences, and reads the copy back from pi's OSC 52 write
+   (`PI_CLIPBOARD_OSC52=1`, no `DISPLAY`). Four scripts, one harness (`scripts/pi_pty.py`):
    - `scripts/e2e-pi-pty.py`: types one 251-character line into the input box (no submission, no
      model call), drags over the editor rows, asserts the copied string equals the typed line —
-     wraps joined, nothing dropped. Without the extension it reports the newline-separated rows.
+     wraps joined, nothing dropped. Two cases: edit off (copy joins the wraps) and both on (edit owns
+     the drag and returns the same line).
+   - `scripts/e2e-pi-edit.py`: types a line, presses shift+option+left (`\x1b[1;4D`), option+x
+     (`\x1b[120;3u`) and option+z (`\x1b[122;3u`); asserts the box text, the copied word and the
+     undo. Runs with both features on and with copy off.
    - `scripts/e2e-pi-transcript.py`: loads a test-only faux provider
      (`scripts/e2e-fixture-provider.ts`) so a real assistant message renders offline: a
      soft-wrapped paragraph, a wrapped user message and a 3-column table with wrapped cells. Cases:
@@ -184,6 +279,8 @@ and unrecorded rows falls back to pi's text.
      copied string and, from the reverse-video attribute in the same stream, that the highlight
      covers exactly the cell text it copied (no border, no neighbour cell) and nothing else.
      `--no-extension` runs the same cases against stock pi.
+   - `scripts/e2e-pi-menu.py`: types `/true`, asserts both rows, the status line and the versions
+     footer, toggles copy off with space and checks the preferences file.
 
 Fixtures: prose EN + CJK, list items, blockquote, code block with long line, table with wrapped
 cells, user message, editor with multi-line input.
@@ -191,12 +288,13 @@ cells, user message, editor with multi-line input.
 ## Maintenance loop
 
 1. Dependabot (or a scheduled npm check) opens a PR bumping the pi devDependency.
-2. CI: unit + integration + e2e on ubuntu, macos, windows.
+2. CI: unit + integration + e2e on ubuntu, macos, windows (e2e on the POSIX runners).
 3. Green: auto-merge, update the "tested with pi" table in README, publish.
 4. Red: an agent on a dedicated host (container) reads the pi diff for the hooked files, patches,
    pushes to the PR. A human approves the merge.
 
 ## Non-goals
 
-Action menus, copy formats other than TSV for tables, Markdown-source copy, non-fullscreen mode
-(selection there belongs to the terminal).
+Action menus in the transcript, copy formats other than TSV for tables, Markdown-source copy,
+non-fullscreen selection (that belongs to the terminal), pi-cell-actions' hover buttons and action
+menus, and any UI beyond `/true`.
