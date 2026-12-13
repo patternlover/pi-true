@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ProvenanceRecord } from "../src/record.ts";
+import { ProvenanceRecord } from "../../src/features/copy/record.ts";
 
 test("record stores and retrieves entries by row text", () => {
   const record = new ProvenanceRecord();

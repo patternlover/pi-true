@@ -1,7 +1,7 @@
 /** Unit: table selection geometry, without a TUI (DESIGN.md, selection layer). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Entry, TableGrid } from "../src/record.ts";
+import type { Entry, TableGrid } from "../../src/features/copy/record.ts";
 import {
   blockRows,
   blockExtent,
@@ -16,7 +16,7 @@ import {
   rowExtent,
   rowPlanAt,
   textEndColumn,
-} from "../src/table-select.ts";
+} from "../../src/features/copy/table-select.ts";
 
 // A 3-column table: column 0 is "│ ab │" wide 2, column 1 wide 6, column 2 wide 3.
 // Content rows 3..: header (row 3), a two-line row (4,5), a one-line row (6).

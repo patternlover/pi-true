@@ -26,7 +26,7 @@
  * (`selectionAnchor`, `selectionFocus`) are checked here, at selection time,
  * because they live on the instance and vanish without a prototype trace.
  */
-import type { HostClasses, TuiUtils } from "../host.ts";
+import type { HostClasses, TuiUtils } from "../surface.ts";
 import type { Entry, ProvenanceRecord } from "../record.ts";
 import { patch } from "../patch.ts";
 import { resolveSelection } from "../resolve.ts";
@@ -46,7 +46,7 @@ import {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 function debugLog(...parts: unknown[]): void {
-  if (process.env.PI_TRUE_COPY_DEBUG) console.error("[pi-true-copy]", ...parts);
+  if (process.env.PI_TRUE_DEBUG) console.error("[pi-true]", ...parts);
 }
 
 export function installAltScreenHooks(classes: HostClasses, record: ProvenanceRecord, utils: TuiUtils): void {

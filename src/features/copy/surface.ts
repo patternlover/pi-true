@@ -19,6 +19,8 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { PI_VERSION } from "../../host.ts";
+
 export interface TuiUtils {
   wrapTextWithAnsi(text: string, width: number): string[];
   stripTerminalSequences(str: string): string;
@@ -35,7 +37,7 @@ export interface HostClasses {
   ScrollView: any;
 }
 
-export interface Host {
+export interface PiSurface {
   classes: HostClasses;
   utils: TuiUtils;
 }
@@ -43,12 +45,12 @@ export interface Host {
 /** Version reported when pi exposes no version through its public API. */
 export const UNKNOWN_VERSION = "unknown";
 
-let cached: Host | undefined;
+let cached: PiSurface | undefined;
 let cachedFailure: string | undefined;
 let cachedVersion: string | undefined;
 
-/** Load the host modules once per process. Throws when pi-tui is unreachable. */
-export async function loadHost(): Promise<Host> {
+/** Load the pi-tui modules once per process. Throws when pi-tui is unreachable. */
+export async function loadHost(): Promise<PiSurface> {
   if (cached) return cached;
   if (cachedFailure) throw new Error(cachedFailure);
   try {
@@ -71,18 +73,27 @@ export async function loadHost(): Promise<Host> {
     };
     return cached;
   } catch (error) {
-    cachedFailure = `pi-true-copy: cannot load @earendil-works/pi-tui (${
+    cachedFailure = `cannot load @earendil-works/pi-tui (${
       error instanceof Error ? error.message : String(error)
     })`;
     throw new Error(cachedFailure);
   }
 }
 
-/** Test-only: forget the cached host and version. */
+/** The loaded surface, or undefined before loadHost() (see src/features/copy/index.ts). */
+export function loadedSurface(): PiSurface | undefined {
+  return cached;
+}
+
+/** Why the pi-tui import failed, when it did. */
+export function surfaceFailure(): string | undefined {
+  return cachedFailure;
+}
+
+/** Test-only: forget the cached surface. */
 export function resetHostCache(): void {
   cached = undefined;
   cachedFailure = undefined;
-  cachedVersion = undefined;
 }
 
 /**
@@ -91,13 +102,5 @@ export function resetHostCache(): void {
  * copy. Never from the filesystem; "unknown" when the export is missing.
  */
 export async function piVersion(): Promise<string> {
-  if (cachedVersion !== undefined) return cachedVersion;
-  try {
-    const mod = (await import("@earendil-works/pi-coding-agent")) as { VERSION?: unknown };
-    const version = mod.VERSION;
-    cachedVersion = typeof version === "string" && version !== "" ? version : UNKNOWN_VERSION;
-  } catch {
-    cachedVersion = UNKNOWN_VERSION;
-  }
-  return cachedVersion;
+  return PI_VERSION;
 }

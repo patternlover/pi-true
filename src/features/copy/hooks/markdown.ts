@@ -13,7 +13,7 @@
  * the derived rows are verified against the actual rendered lines before
  * anything is recorded (mismatch -> no record -> pi's original copy).
  */
-import type { HostClasses, TuiUtils } from "../host.ts";
+import type { HostClasses, TuiUtils } from "../surface.ts";
 import type { ProvenanceRecord, TableGrid } from "../record.ts";
 import { patch } from "../patch.ts";
 import { wrapLogicalLines, type WrapGroup } from "../wrap.ts";
@@ -284,7 +284,7 @@ function recordPairs(
 }
 
 function debugLog(...parts: unknown[]): void {
-  if (process.env.PI_TRUE_COPY_DEBUG) console.error("[pi-true-copy]", ...parts);
+  if (process.env.PI_TRUE_DEBUG) console.error("[pi-true]", ...parts);
 }
 
 /**

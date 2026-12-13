@@ -9,7 +9,7 @@
  * So for rows (w0, w1) of a logical line L, strip(L) = strip(w0) + gap + strip(w1)
  * with `gap` all-whitespace ("" for CJK and forced long-token breaks).
  */
-import type { TuiUtils } from "./host.ts";
+import type { TuiUtils } from "./surface.ts";
 
 export interface SegmentAnalysis {
   rows: string[];

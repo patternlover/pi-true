@@ -1,5 +1,5 @@
 /** Builds a TuiAltScreen against the installed pi-tui with a fake terminal. */
-import { loadHost } from "../../src/host.ts";
+import { loadHost } from "../../../src/features/copy/surface.ts";
 import { FakeTerminal } from "./fake-terminal.ts";
 import { editorTheme, flushMicrotasks, identityTheme } from "./themes.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any */
