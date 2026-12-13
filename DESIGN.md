@@ -97,12 +97,15 @@ next to the target, then a rename. A toggle stores the **preference**, not the o
 this pi cannot support stays wanted, so a later pi release turns it on without the user repeating the
 choice.
 
-## `/true`
+## Settings panel: `option+,` and `/true`
 
+Opened by the `/true` command or the `alt+,` shortcut (`pi.registerShortcut`, "option+," on a Mac,
+as `cmd+,` opens an app's settings; Ghostty needs `keybind = alt+comma=text:\x1b[44;3u` on non-U.S.
+layouts). Both call the same function, which reads the live session.
 `ctx.ui.custom` with a `SettingsList` (`@earendil-works/pi-tui`), themed with
 `getSettingsListTheme()`. One row per feature, values `on`/`off`; the description of the selected row
 is its status: `active`, `off`, `off: <why start failed>`, or
-`not supported on pi <version>: missing <members>`. The last line carries `pi 1.9.1 · pi-true 0.2.0`.
+`not supported on pi <version>: missing <members>`. The last line carries `pi 1.9.1 · pi-true 0.2.0 · open with option+, or /true`.
 Enter/space cycles on/off: the runner stops or starts the feature at once, updates the row, and writes
 the preferences file. Escape closes. The command is registered once; its handler reads the live
 session, so a reload or a new session does not stale it. No other UI anywhere.
@@ -288,9 +291,10 @@ cursor, paints the range over pi's own render, and reuses pi's undo stack (addin
 to it). If another extension has already replaced the editor, edit does not start and says so in one
 warning.
 
-- Keys: option for everything (undo, redo, cut, copy, select all, word/paragraph selection), as cmd in
-  a Mac app. `ctrl+arrows` are macOS Spaces, and option+letter types a symbol on non-U.S. layouts, so
-  the README lists five Ghostty keybinds that send alt; `ctrl+z` is pi's suspend again,
+- Keys: option for everything (undo, redo, cut, copy, paste, select all, word/paragraph selection,
+  the settings panel), as cmd in a Mac app. `ctrl+arrows` are macOS Spaces, and option+letter types
+  a symbol on non-U.S. layouts (`option+v` is `√`), so the README lists seven Ghostty keybinds that
+  send alt; `ctrl+z` is pi's suspend again,
   `ctrl+x`/`ctrl+c` stay as aliases that act only on a selection.
 - Undo reuses pi's undo stack; redo is a second stack cleared by any new edit.
 - Colors come from the theme tokens at every render (`selectedBg`, `accent`), so `/theme` applies at
@@ -301,6 +305,18 @@ warning.
 - The editor reaches Editor members that are private in the TypeScript types (`state`, `undoStack`,
   `buildVisualLineMap`, ...). The prototype ones are the feature probe; the instance ones are checked
   on the first editor pi builds, which restores the default editor and warns once if any is missing.
+- Paste (`alt+v`): calls pi's own paste action (`onPasteImage`, bound to `app.clipboard.pasteImage`:
+  files on macOS, images, text), so it pastes what `ctrl+v` would. pi inserts that through
+  `insertTextAtCursor`, not `handleInput`, so the editor overrides `insertTextAtCursor`: with a
+  selection it deletes it first and folds the two undo snapshots into one, so one undo brings the
+  selected text back. Bracketed pastes (`cmd+v`) already replace the selection through `handleInput`.
+- Multi-click: pi delivers `click` events (with `clickCount`) only on a release without motion, so a
+  double press followed by a drag would otherwise be a character drag. The editor counts presses
+  itself (same cell, within 500 ms, pi-tui's `DOUBLE_CLICK_INTERVAL_MS`): a second press selects the
+  word under the pointer (pi's word rule), a third the line, and the drag then extends by whole words
+  or lines, keeping the first one whichever way it goes (pi's own transcript rule,
+  `TuiAltScreen.updateSelectionFocus`). Any motion resets the count. In the fullscreen transcript the
+  same gesture is pi's own; in regular mode it is the terminal's.
 - Paste markers (`[paste #1 +20 lines]`) are atomic: a selection that touches one takes the whole
   marker, and copy expands it to the pasted text.
 
@@ -401,6 +417,9 @@ warning.
      asserts what pi-true left there. Also checks the `/true` note in regular mode, edit's keys
      (shift+alt+left, alt+x, alt+z) and, in a session without the extension, that the same copy
      stays untouched.
+   - `scripts/e2e-pi-keys.py`: `alt+,` opens the settings panel in fullscreen and regular mode; a
+     double press then a drag in the box and in the transcript copies whole words; on macOS,
+     `alt+v` pastes the system clipboard over a selection (clipboard saved and restored).
 
 Fixtures: prose EN + CJK, list items, blockquote, code block with long line, table with wrapped
 cells, user message, editor with multi-line input.

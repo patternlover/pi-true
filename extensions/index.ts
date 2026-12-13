@@ -10,7 +10,7 @@
  * registers the `/true` menu. A feature this pi cannot support stays off with
  * one warning; the others keep running.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { copyFeature } from "../src/features/copy/index.ts";
 import { loadHost } from "../src/features/copy/surface.ts";
 import { editFeature } from "../src/features/edit/index.ts";
@@ -21,6 +21,12 @@ import { openMenu } from "../src/menu.ts";
 import { loadSettings, settingsFile } from "../src/settings.ts";
 
 const FEATURES: Feature[] = [copyFeature, editFeature];
+
+/**
+ * Shortcut for the settings panel: option+, as cmd+, opens the settings of a Mac app. On macOS
+ * option+, types a symbol unless the terminal sends alt (README: Ghostty keybinds).
+ */
+export const MENU_SHORTCUT = "alt+,";
 
 // Restoring the terminal cursor on process exit: one `exit` listener, however
 // many times the factory runs (tests load it repeatedly in one process).
@@ -52,19 +58,25 @@ export default async function (pi: ExtensionAPI): Promise<void> {
     current.host.cursor.release();
   };
 
+  const showMenu = async (ctx: ExtensionContext): Promise<void> => {
+    if (ctx.mode !== "tui") {
+      ctx.ui.notify("pi-true: /true needs TUI mode", "error");
+      return;
+    }
+    if (!session) {
+      ctx.ui.notify("pi-true: no active session", "error");
+      return;
+    }
+    await openMenu(ctx, session.runner);
+  };
+
   pi.registerCommand("true", {
-    description: "Turn pi-true features on or off",
-    handler: async (_args, ctx) => {
-      if (ctx.mode !== "tui") {
-        ctx.ui.notify("pi-true: /true needs TUI mode", "error");
-        return;
-      }
-      if (!session) {
-        ctx.ui.notify("pi-true: no active session", "error");
-        return;
-      }
-      await openMenu(ctx, session.runner);
-    },
+    description: "pi-true settings: turn features on or off (option+,)",
+    handler: async (_args, ctx) => showMenu(ctx),
+  });
+  pi.registerShortcut(MENU_SHORTCUT, {
+    description: "pi-true settings",
+    handler: async (ctx) => showMenu(ctx),
   });
 
   pi.on("session_shutdown", () => stopSession());

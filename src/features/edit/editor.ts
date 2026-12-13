@@ -35,8 +35,14 @@ export const KEYS = {
 	cut: ["alt+x", "ctrl+x"],
 	copy: ["alt+c", "ctrl+c"],
 	selectAll: ["alt+a"],
+	// option+v pastes like cmd+v in a Mac app, through pi's own paste action
+	// (app.clipboard.pasteImage: text, images, files), replacing a selection.
+	paste: ["alt+v"],
 	clearSelection: ["escape"],
 };
+
+/** Same window as pi-tui's transcript (tui-alt-screen.js DOUBLE_CLICK_INTERVAL_MS). */
+export const MULTI_CLICK_MS = 500;
 
 // Legacy encodings pi's key parser does not name (ESC + uppercase = alt+shift+letter).
 const RAW = { redo: ["\x1bZ"] };
@@ -76,6 +82,7 @@ const REQUIRED_METHODS = [
 	"handleMouse",
 	"exitHistoryBrowsing",
 	"cancelAutocomplete",
+	"insertTextAtCursor",
 ];
 
 const REQUIRED_FIELDS = [
@@ -126,6 +133,13 @@ export class TrueEditEditor extends BaseEditor {
 	anchor: Pos | null = null;
 	private redoStack: unknown[] = [];
 	private dragging = false;
+	/**
+	 * Granularity of the current press, as in a Mac text field: a double press selects a word and
+	 * dragging extends by whole words, a triple press does the same by lines.
+	 */
+	private granularity: "char" | "word" | "line" = "char";
+	private initialRange: Range | undefined;
+	private lastPress: { time: number; x: number; y: number; count: number } | undefined;
 	private host: EditorHost;
 
 	constructor(tui: any, theme: any, keybindings: any, host: EditorHost) {
@@ -243,6 +257,29 @@ export class TrueEditEditor extends BaseEditor {
 		super.setText(text);
 	}
 
+	/**
+	 * pi's clipboard paste (ctrl+v, option+v here, a dropped file path) inserts through this
+	 * method, not through handleInput: a selection is replaced, as by typing or a bracketed paste.
+	 */
+	insertTextAtCursor(text: string): void {
+		if (!this.selection()) return super.insertTextAtCursor(text);
+		// One undo step for "replace the selection with the paste", not two.
+		// pi-tui's UndoStack: push/pop and a length getter.
+		const stack = any(this).undoStack as { length: number; pop(): unknown };
+		const before = stack.length;
+		this.deleteSelection();
+		super.insertTextAtCursor(text);
+		while (stack.length > before + 1) stack.pop();
+	}
+
+	/** option+v: pi's own paste action; a pi without it gets the key it binds to that action. */
+	private paste(): void {
+		const onPaste = any(this).onPasteImage as (() => void) | undefined;
+		if (typeof onPaste === "function") return onPaste();
+		const key = this.keybindings.getKeys?.("app.clipboard.pasteImage" as any)?.[0];
+		if (key === "ctrl+v") super.handleInput("\x16");
+	}
+
 	// ---- keyboard --------------------------------------------------------
 
 	private move(kind: string): void {
@@ -309,6 +346,7 @@ export class TrueEditEditor extends BaseEditor {
 		// Keys the selection owns. Everything else falls through to pi unchanged.
 		if (matchesAny(data, KEYS.undo)) return this.undo();
 		if (matchesAny(data, KEYS.redo) || RAW.redo.includes(data)) return this.redo();
+		if (matchesAny(data, KEYS.paste)) return this.paste();
 		if (matchesAny(data, KEYS.selectAll)) {
 			const last = this.s.lines.length - 1;
 			return this.select({ line: 0, col: 0 }, { line: last, col: (this.s.lines[last] ?? "").length });
@@ -422,20 +460,36 @@ export class TrueEditEditor extends BaseEditor {
 
 		if (event.type === "press" && event.button === "left" && inText) {
 			const pos = this.posAt(event.x, event.y, event.width);
-			const anchor = event.shift ? (this.anchor ?? this.cursor()) : pos;
 			e.exitHistoryBrowsing();
 			e.cancelAutocomplete();
-			this.anchor = anchor;
-			this.setCursor(pos);
 			this.dragging = true;
+			const count = event.shift ? 1 : this.pressCount(event);
+			const range = count === 2 ? this.wordRangeAt(event) : count === 3 ? this.lineRangeAt(event) : undefined;
+			if (range) {
+				this.granularity = count === 2 ? "word" : "line";
+				this.initialRange = range;
+				this.anchor = range.start;
+				this.setCursor(range.end);
+			} else {
+				this.granularity = "char";
+				this.initialRange = undefined;
+				this.anchor = event.shift ? (this.anchor ?? this.cursor()) : pos;
+				this.setCursor(pos);
+			}
 			return { handled: true, focus: true, capture: true, render: true };
 		}
 		if (this.dragging && event.type === "drag") {
-			this.setCursor(this.posAt(event.x, event.y, event.width));
+			// A drag ends the multi-click sequence: the next press starts at one click.
+			if (this.lastPress && (this.lastPress.x !== event.x || this.lastPress.y !== event.y)) {
+				this.lastPress = undefined;
+			}
+			this.extendTo(event);
 			return { handled: true, render: true };
 		}
 		if (this.dragging && event.type === "release") {
 			this.dragging = false;
+			this.granularity = "char";
+			this.initialRange = undefined;
 			const text = this.selectedText();
 			if (!text) this.anchor = null;
 			else void this.host.copy(text);
@@ -457,6 +511,53 @@ export class TrueEditEditor extends BaseEditor {
 			return { handled: true, focus: true, render: true };
 		}
 		return super.handleMouse(event);
+	}
+
+	/** 1, 2 or 3 for a single, double or triple press on the same cell within MULTI_CLICK_MS. */
+	private pressCount(event: any): number {
+		const now = Date.now();
+		const last = this.lastPress;
+		const count =
+			last && now - last.time <= MULTI_CLICK_MS && last.x === event.x && last.y === event.y
+				? (last.count % 3) + 1
+				: 1;
+		this.lastPress = { time: now, x: event.x, y: event.y, count };
+		return count;
+	}
+
+	/** The word under the pointer (pi's double-click rule), undefined on whitespace. */
+	private wordRangeAt(event: any): Range | undefined {
+		const cell = this.posAt(event.x, event.y, event.width, "cell");
+		const w = wordRangeAt(this.s.lines[cell.line] ?? "", cell.col);
+		return w ? { start: { line: cell.line, col: w.start }, end: { line: cell.line, col: w.end } } : undefined;
+	}
+
+	private lineRangeAt(event: any): Range {
+		const pos = this.posAt(event.x, event.y, event.width);
+		return { start: { line: pos.line, col: 0 }, end: { line: pos.line, col: (this.s.lines[pos.line] ?? "").length } };
+	}
+
+	/**
+	 * Move the selection's free end to the pointer. After a double or triple press the selection
+	 * grows by whole words or lines and always keeps the first one, whichever way the drag goes.
+	 */
+	private extendTo(event: any): void {
+		const initial = this.initialRange;
+		if (this.granularity === "char" || !initial) {
+			this.setCursor(this.posAt(event.x, event.y, event.width));
+			return;
+		}
+		const pos = this.posAt(event.x, event.y, event.width);
+		const target =
+			this.granularity === "line" ? this.lineRangeAt(event) : (this.wordRangeAt(event) ?? { start: pos, end: pos });
+		const before = comparePos(target.start, initial.start) < 0;
+		if (before) {
+			this.anchor = initial.end;
+			this.setCursor(target.start);
+		} else {
+			this.anchor = initial.start;
+			this.setCursor(comparePos(target.end, initial.end) < 0 ? initial.end : target.end);
+		}
 	}
 
 	// ---- render ----------------------------------------------------------
