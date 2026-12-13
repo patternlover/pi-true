@@ -7,11 +7,12 @@ One [pi](https://github.com/earendil-works/pi) package, two fixes that make text
 - **edit** — pi's input box has a real selection: select with the keyboard or the mouse, then cut,
   copy, delete or type over it, with undo and redo like in any text field.
 
-No extra UI in the transcript. One command, `/true`, turns either feature on or off.
+No extra UI in the transcript. One settings panel turns either feature on or off: press
+**`option+,`** (as `cmd+,` opens the settings of a Mac app) or type **`/true`**.
 
 [![ci](https://github.com/patternlover/pi-true/actions/workflows/ci.yml/badge.svg)](https://github.com/patternlover/pi-true/actions/workflows/ci.yml)
 
-Tested with pi 1.9.1 (2026-12-13). Every release says which pi it was tested with; see
+Tested with pi 1.9.1 and 1.10.0 (2026-12-13). Every release says which pi it was tested with; see
 [Releases](https://github.com/patternlover/pi-true/releases) and
 [How it is maintained](#how-it-is-maintained).
 
@@ -24,7 +25,8 @@ pi install git:github.com/patternlover/pi-true
 pi install git:github.com/patternlover/pi-true@v0.2.0
 ```
 
-Both features are on after install. `/true` shows them and writes your choice to
+Both features are on after install. The settings panel (`option+,` or `/true`) shows them and
+writes your choice to
 `~/.pi/agent/pi-true.json` (every feature on when the file is missing or unreadable).
 
 If pi's internals changed and a feature cannot hook them, that feature switches itself off with one
@@ -53,6 +55,7 @@ fully recognise is left exactly as the terminal wrote it.
 | Wrapped line inside a code block | The source line, whole |
 | Text inside one table cell | That cell's text, cell-internal wraps joined |
 | A range spanning several table cells/rows | TSV of the whole cells covered (rows `\n`, columns `\t`) |
+| Double click on a word, then drag (fullscreen) | Whole words, as in a Mac text view (pi's own gesture) |
 | Double click inside a table cell | That cell |
 | Triple click inside a table row | That row, as TSV |
 | Anything not recorded (custom renderers, other extensions) | Exactly what pi (fullscreen) or the terminal (regular) copied |
@@ -81,22 +84,25 @@ the keyboard keys are the way to select in the box; the mouse rows below are ful
 | `option+a` | Select all |
 | mouse drag in the box | Select; copied on release |
 | double / triple click | Select word (pi's own word rule: paths, `a-b`, `a.b` stay whole) / line |
+| double / triple click, then drag | Extend by whole words / lines, keeping the first one, as on macOS |
 | `shift+click` | Extend the selection to the click |
 | `option+x` (or `ctrl+x`) | Cut the selection (`ctrl+x` without selection: pi's default) |
 | `option+c` (or `ctrl+c`) | Copy the selection (`ctrl+c` without selection: pi's default, clear the box) |
-| typing, paste, enter-newline | Replace the selection |
+| `option+v` | Paste, through pi's own paste action (text, images, files), replacing the selection in one undo step |
+| typing, paste (`cmd+v`, `ctrl+v`), enter-newline | Replace the selection |
 | `backspace`, `delete`, `ctrl+w`, ... | Delete the selection |
 | `←` / `→` | Collapse to selection start / end |
 | `esc` | Drop the selection (no selection: pi's default) |
 | `option+z` | Undo (`ctrl+-`, pi's own, works too) |
 | `option+shift+z` | Redo |
+| `option+,` | Open the pi-true settings panel (anywhere in pi, not only in the box) |
 
 option is the modifier everywhere, as cmd would be in a Mac app: `ctrl+arrows` belong to macOS
 Spaces and `cmd` keys are taken by the terminal.
 
 **macOS: the terminal must send option as alt.** Unless the layout is U.S., Ghostty types a symbol
-for option+letter. Bind only these five keys (the rest of option, e.g. `@` `#` `[` on Italian
-layouts, keeps working):
+for option+letter (`option+v` types `√`, `option+z` `Ω`). Bind only these seven keys (the rest of
+option, e.g. `@` `#` `[` on Italian layouts, keeps working):
 
 ```ini
 keybind = alt+z=text:\x1b[122;3u
@@ -104,7 +110,12 @@ keybind = alt+shift+z=text:\x1b[122;4u
 keybind = alt+x=text:\x1b[120;3u
 keybind = alt+c=text:\x1b[99;3u
 keybind = alt+a=text:\x1b[97;3u
+keybind = alt+v=text:\x1b[118;3u
+keybind = alt+comma=text:\x1b[44;3u
 ```
+
+Reload Ghostty (`cmd+shift+,`) after adding them. The price: in Ghostty these seven keys no longer
+type their symbol.
 
 Other terminals: enable "option as alt/meta" (iTerm2: Profiles > Keys > Left Option = Esc+).
 
@@ -122,9 +133,10 @@ the bar takes the terminal's `cursor-color`.
 If another extension has already replaced the editor, edit stays off and says so instead of fighting
 it for the box.
 
-## `/true`
+## Settings panel: `option+,` or `/true`
 
-One row per feature with `on`/`off`, the selected row's description saying `active`, `off`, or
+Open it with **`option+,`** (needs the keybind above on macOS) or by typing **`/true`**; `esc`
+closes it, `enter`/`space` flips the selected row. One row per feature with `on`/`off`, the selected row's description saying `active`, `off`, or
 `not supported on pi <version>: missing <members>`, and a last line with both versions. In regular
 mode the Copy row says how copy works there and why, when it does not:
 
@@ -136,7 +148,7 @@ mode the Copy row says how copy works there and why, when it does not:
   active (regular mode: clipboard watcher, osascript)
 
   enter/space to change · escape/ctrl+c to cancel
- pi 1.9.1 · pi-true 0.2.0
+ pi 1.9.1 · pi-true 0.2.0 · open with option+, or /true
 ```
 
 A regular-mode session with no usable clipboard (§ Limitations) says
@@ -238,6 +250,7 @@ npm run test:e2e:edit       # shift+option+left, option+x, option+z in the box
 npm run test:e2e:transcript # a fixture answer (paragraph, user message, table), every gesture
 npm run test:e2e:menu       # /true renders both rows, a toggle is persisted
 npm run test:e2e:regular    # regular mode: the clipboard watcher, the /true note, edit's keys
+npm run test:e2e:keys       # option+, opens settings; double press + drag by words; option+v (macOS)
 ```
 
 Integration tests import `@earendil-works/pi-tui` through the bare specifier — the same mapping pi

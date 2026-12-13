@@ -26,9 +26,11 @@ function fakeApi(): {
   api: ExtensionAPI;
   handlers: Map<string, Handler[]>;
   commands: Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>;
+  shortcuts: Map<string, { handler: (ctx: unknown) => Promise<void> }>;
 } {
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+  const shortcuts = new Map<string, { handler: (ctx: unknown) => Promise<void> }>();
   const api = {
     on(name: string, handler: Handler) {
       const list = handlers.get(name) ?? [];
@@ -38,8 +40,11 @@ function fakeApi(): {
     registerCommand(name: string, command: { handler: (args: string, ctx: unknown) => Promise<void> }) {
       commands.set(name, command);
     },
+    registerShortcut(key: string, shortcut: { handler: (ctx: unknown) => Promise<void> }) {
+      shortcuts.set(key, shortcut);
+    },
   };
-  return { api: api as unknown as ExtensionAPI, handlers, commands };
+  return { api: api as unknown as ExtensionAPI, handlers, commands, shortcuts };
 }
 
 interface FakeUi {
@@ -276,6 +281,19 @@ test("entry: /true is registered and refuses a non-TUI mode", async () => {
     const { ctx, ui } = fakeCtx();
     (ctx as { mode: string }).mode = "print";
     await command.handler("", ctx);
+    assert.deepEqual(ui.notices, [["pi-true: /true needs TUI mode", "error"]]);
+  });
+});
+
+test("entry: option+, (alt+,) opens the same settings panel as /true", async () => {
+  await withAgentDir(async () => {
+    const { api, shortcuts } = fakeApi();
+    await extensionFactory(api);
+    const shortcut = shortcuts.get("alt+,");
+    assert.ok(shortcut, "alt+, registered");
+    const { ctx, ui } = fakeCtx();
+    (ctx as { mode: string }).mode = "print";
+    await shortcut.handler(ctx);
     assert.deepEqual(ui.notices, [["pi-true: /true needs TUI mode", "error"]]);
   });
 });

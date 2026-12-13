@@ -4,7 +4,7 @@
  * feature is active, off, or unsupported on this pi and why. Toggling applies
  * immediately (stop/start) and is written to the preferences file.
  */
-import { getSettingsListTheme, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { getSettingsListTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, type SettingItem, SettingsList, Text } from "@earendil-works/pi-tui";
 import type { FeatureRunner } from "./features/runner.ts";
 import type { Feature } from "./features/types.ts";
@@ -43,7 +43,7 @@ function settingItem(feature: Feature, runner: FeatureRunner): SettingItem {
 }
 
 /** Open the settings menu on `ctx`; resolves when the user closes it. */
-export async function openMenu(ctx: ExtensionCommandContext, runner: FeatureRunner): Promise<void> {
+export async function openMenu(ctx: ExtensionContext, runner: FeatureRunner): Promise<void> {
   const host = runner.host;
   await ctx.ui.custom<void>((tui, theme, _keybindings, done) => {
     const items = runner.features.map((feature) => settingItem(feature, runner));
@@ -73,7 +73,7 @@ export async function openMenu(ctx: ExtensionCommandContext, runner: FeatureRunn
     const container = new Container();
     container.addChild(new Text(theme.fg("accent", theme.bold(MENU_TITLE)), 1, 0));
     container.addChild(list);
-    container.addChild(new Text(theme.fg("dim", `pi ${host.version} · pi-true ${PI_TRUE_VERSION}`), 1, 0));
+    container.addChild(new Text(theme.fg("dim", `pi ${host.version} · pi-true ${PI_TRUE_VERSION} · open with option+, or /true`), 1, 0));
 
     return {
       // PageUp/PageDown page the list instead of scrolling the transcript.

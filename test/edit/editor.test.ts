@@ -151,6 +151,64 @@ test("double click joins paths, dashes and dots, not other punctuation", () => {
 	assert.equal(ed2.selectedText(), "perché");
 });
 
+const mouse = (ed: TrueEditEditor, type: string, x: number, y = 1) =>
+	ed.handleMouse({ type, button: "left", x, y, width: 40, height: 3, shift: false });
+
+test("double press then drag extends by whole words, both directions", () => {
+	const { ed, copied } = make("alpha beta gamma delta");
+	// press, release, press again on "gamma" (x 12): the second press selects the word
+	mouse(ed, "press", 12);
+	mouse(ed, "release", 12);
+	mouse(ed, "press", 12);
+	assert.equal(ed.selectedText(), "gamma");
+	// drag into the middle of "delta": the whole of delta joins
+	mouse(ed, "drag", 18);
+	assert.equal(ed.selectedText(), "gamma delta");
+	// drag back into the middle of "alpha": gamma stays, alpha joins whole
+	mouse(ed, "drag", 2);
+	assert.equal(ed.selectedText(), "alpha beta gamma");
+	mouse(ed, "release", 2);
+	assert.equal(copied.at(-1), "alpha beta gamma");
+});
+
+test("triple press then drag extends by whole lines", () => {
+	const { ed } = make("one two\nthree four\nfive");
+	for (let i = 0; i < 2; i++) {
+		mouse(ed, "press", 1, 1);
+		mouse(ed, "release", 1, 1);
+	}
+	mouse(ed, "press", 1, 1);
+	assert.equal(ed.selectedText(), "one two");
+	mouse(ed, "drag", 2, 2);
+	assert.equal(ed.selectedText(), "one two\nthree four");
+	mouse(ed, "release", 2, 2);
+});
+
+test("presses on different cells, or too slow, stay single clicks", () => {
+	const { ed } = make("alpha beta");
+	mouse(ed, "press", 1);
+	mouse(ed, "release", 1);
+	mouse(ed, "press", 7);
+	assert.equal(ed.selectedText(), "");
+	mouse(ed, "release", 7);
+});
+
+test("option+v runs pi's paste action; a paste replaces the selection", () => {
+	const { ed } = make("keep this word");
+	let pasted = 0;
+	(ed as any).onPasteImage = () => {
+		pasted += 1;
+		ed.insertTextAtCursor("text");
+	};
+	ed.handleInput(K.shiftAltLeft);
+	assert.equal(ed.selectedText(), "word");
+	ed.handleInput("\x1b[118;3u"); // option+v as Ghostty sends it (kitty alt+v)
+	assert.equal(pasted, 1);
+	assert.equal(ed.getText(), "keep this text");
+	ed.handleInput(K.altZ);
+	assert.equal(ed.getText(), "keep this word");
+});
+
 test("render paints the selection and keeps row text and width", () => {
 	const { ed } = make("hello world\nsecond");
 	const strip = (l: string) => stripTerminalSequences(l.replace(/<SEL>|<CUR>|<\/>/g, ""));
