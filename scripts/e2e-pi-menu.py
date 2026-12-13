@@ -98,9 +98,36 @@ def main() -> int:
         if saved is not None and saved.get("features", {}).get("edit") is not True:
             problems.append(f"{path} lost the edit preference: {saved!r}")
 
+        # The other row: edit restored, then replaced again, while the menu is open.
+        def row_value(lines: list[str], label: str) -> str:
+            for row in lines:
+                if label in row:
+                    tail = row.split(label)[-1].strip()
+                    if tail:
+                        return tail.split()[0]
+            return ""
+
+        session.send("\x1b[B")
+        session.settle(0.2)
+        session.send(" ")
+        if not session.wait_for(lambda lines: row_value(lines, "Edit") == "off", timeout=10.0, description="edit off"):
+            problems.append("Edit row did not switch to off")
+        session.send(" ")
+        if not session.wait_for(lambda lines: row_value(lines, "Edit") == "on", timeout=10.0, description="edit on"):
+            problems.append("Edit row did not switch back to on")
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        if saved.get("features", {}).get("edit") is not True:
+            problems.append(f"{path} does not record edit on again: {saved!r}")
+
         # Escape closes the menu and gives the editor back.
         session.send("\x1b")
         session.settle(0.5)
+        rows = session.rows_text()
+        if any(row.strip() == "pi-true" for row in rows):
+            problems.append("the menu is still on screen after escape")
+        if session.copied() == [] and not any(row.strip() for row in rows):
+            problems.append("pi stopped rendering after the toggles")
         session.close()
 
     if problems:
@@ -110,7 +137,7 @@ def main() -> int:
         return 1
     print(
         "PASS /true menu: Copy and Edit rows, status active, versions footer, "
-        "toggle off applied and written to pi-true.json"
+        "copy off written to pi-true.json, edit toggled off and on"
     )
     return 0
 
