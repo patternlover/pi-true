@@ -29,7 +29,7 @@ STARTUP_TIMEOUT = 20.0
 # Unknown keys are ignored by older pi versions.
 FIRST_RUN_SETTINGS = {"radiusIntroShown": True}
 
-REPO = os.environ.get("PI_TRUE_COPY_E2E_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.environ.get("PI_TRUE_E2E_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Screen:
@@ -198,6 +198,7 @@ class PiSession:
         extensions: list[str],
         extra_args: list[str] | None = None,
         env_extra: dict[str, str] | None = None,
+        pi_true: dict | None = None,
         verbose: bool = False,
     ) -> None:
         self.cols = cols
@@ -205,8 +206,12 @@ class PiSession:
         self.extensions = extensions
         self.extra_args = extra_args or []
         self.env_extra = env_extra or {}
+        # Preferences written to <agent dir>/pi-true.json before pi starts, so one
+        # script can drive both features on/off without touching the real file.
+        self.pi_true = pi_true
         self.verbose = verbose
         self.raw = ""
+        self.agent_dir = ""
         self._master = -1
         self._pid = -1
 
@@ -222,14 +227,18 @@ class PiSession:
         self.close()
 
     def start(self) -> None:
-        tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"pi-true-copy-e2e-{os.getpid()}")
+        tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"pi-true-e2e-{os.getpid()}")
         os.makedirs(tmp, exist_ok=True)
         # A fresh agent dir makes pi play first-run screens that wait for input (pi 1.9.1: the
         # Radius intro). Mark them as already shown so the test reaches the chat.
         agent_dir = os.path.join(tmp, "agent")
         os.makedirs(agent_dir, exist_ok=True)
+        self.agent_dir = agent_dir
         with open(os.path.join(agent_dir, "settings.json"), "w", encoding="utf-8") as f:
             json.dump(FIRST_RUN_SETTINGS, f)
+        if self.pi_true is not None:
+            with open(os.path.join(agent_dir, "pi-true.json"), "w", encoding="utf-8") as f:
+                json.dump(self.pi_true, f)
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", self.rows, self.cols, 0, 0))
         env = dict(os.environ)
