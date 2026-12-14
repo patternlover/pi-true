@@ -12,7 +12,7 @@ No extra UI in the transcript. One settings panel turns either feature on or off
 
 [![ci](https://github.com/patternlover/pi-true/actions/workflows/ci.yml/badge.svg)](https://github.com/patternlover/pi-true/actions/workflows/ci.yml)
 
-Tested with pi 1.9.1 and 1.10.0 (2026-12-13). Every release says which pi it was tested with; see
+Tested with pi 1.10.0 (2026-12-14; 0.1.0 and the 0.2.0 branch also on 1.9.1). Every release says which pi it was tested with; see
 [Releases](https://github.com/patternlover/pi-true/releases) and
 [How it is maintained](#how-it-is-maintained).
 
@@ -148,7 +148,7 @@ mode the Copy row says how copy works there and why, when it does not:
   active (regular mode: clipboard watcher, osascript)
 
   enter/space to change · escape/ctrl+c to cancel
- pi 1.9.1 · pi-true 0.2.0 · open with option+, or /true
+ pi 1.10.0 · pi-true 0.2.0 · open with option+, or /true
 ```
 
 A regular-mode session with no usable clipboard (§ Limitations) says
@@ -173,7 +173,9 @@ Both features hook private pi internals, so every pi release is tested before it
 Until a release for a new pi exists, the previous one keeps working on the pi it was tested with, and
 on an unsupported pi the affected feature switches itself off with a warning instead of misbehaving.
 
-The version is the git tag; `version` in package.json is only what `/true` shows.
+The version is the git tag. Each green push to main that changes what ships gets the next patch
+tag; raising `version` in package.json above the last tag (as for 0.2.0) makes that push release
+the new version instead. `/true` shows the `version` from package.json.
 
 ## How it works
 

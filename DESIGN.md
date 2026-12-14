@@ -1,6 +1,7 @@
 # pi-true — design
 
-Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13.
+Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13
+and 1.10.0 on 2026-12-14 (unit, integration and real-pi e2e).
 
 One pi package, two features: **copy** (a selection copies text, not screen rows — in fullscreen the
 selection is ours, in regular mode the clipboard is rewritten after the terminal copied) and **edit**
@@ -105,7 +106,7 @@ layouts). Both call the same function, which reads the live session.
 `ctx.ui.custom` with a `SettingsList` (`@earendil-works/pi-tui`), themed with
 `getSettingsListTheme()`. One row per feature, values `on`/`off`; the description of the selected row
 is its status: `active`, `off`, `off: <why start failed>`, or
-`not supported on pi <version>: missing <members>`. The last line carries `pi 1.9.1 · pi-true 0.2.0 · open with option+, or /true`.
+`not supported on pi <version>: missing <members>`. The last line carries `pi 1.10.0 · pi-true 0.2.0 · open with option+, or /true`.
 Enter/space cycles on/off: the runner stops or starts the feature at once, updates the row, and writes
 the preferences file. Escape closes. The command is registered once; its handler reads the live
 session, so a reload or a new session does not stale it. No other UI anywhere.

@@ -60,7 +60,7 @@ def main() -> int:
         print("menu screen:")
         for row in rows[start:]:
             print(f"  {row.rstrip()}")
-            if row.strip().startswith("pi 1.9."):
+            if row.strip().startswith("pi ") and "pi-true" in row:
                 break
 
         for needle in ("pi-true", "Copy", "Edit", "on", "enter/space to change"):
