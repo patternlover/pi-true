@@ -59,7 +59,7 @@ ANSWER = PARA + "\n\n" + TABLE
 
 VERBOSE = "--verbose" in sys.argv
 EXTENSION = os.path.join(REPO, "extensions", "index.ts")
-PROVIDER = os.environ.get("PI_TRUE_COPY_E2E_FIXTURE") or os.path.join(REPO, "scripts", "e2e-fixture-provider.ts")
+PROVIDER = os.environ.get("PI_TRUE_E2E_FIXTURE") or os.path.join(REPO, "scripts", "e2e-fixture-provider.ts")
 
 
 def log(*parts: object) -> None:
@@ -266,7 +266,7 @@ def main() -> int:
         ROWS,
         extensions,
         extra_args=["--provider", "e2e", "--model", "e2e/fixture"],
-        env_extra={"PI_TRUE_COPY_E2E_ANSWER": ANSWER},
+        env_extra={"PI_TRUE_E2E_ANSWER": ANSWER},
         verbose=VERBOSE,
     ) as session:
         session.wait_startup()
