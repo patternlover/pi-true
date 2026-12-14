@@ -1,8 +1,9 @@
 name: release
 
 # After CI passes on main: if anything that ships changed since the last tag, tag the next
-# patch version and publish a GitHub Release. The version lives in the tag, not in
-# package.json, so nothing has to be committed to the protected main branch.
+# patch version and publish a GitHub Release. The version lives in the tag, so a pi bump needs
+# no commit to the protected main branch; a `version` in package.json above the last tag (a
+# minor or major release prepared in a PR) is used instead of the patch bump.
 on:
   workflow_run:
     workflows: [ci]
@@ -44,6 +45,11 @@ jobs:
             fi
             IFS=. read -r major minor patch <<<"${last#v}"
             next="v${major}.${minor}.$((patch + 1))"
+            declared="v$(node -p 'require("./package.json").version')"
+            top=$(printf '%s\n%s\n' "$last" "$declared" | sort -V | tail -1)
+            if [ "$top" = "$declared" ] && [ "$declared" != "$last" ]; then
+              next="$declared"
+            fi
             range="$last..$SHA"
           else
             next="v0.1.0"
