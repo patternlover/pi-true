@@ -1,7 +1,7 @@
 // Pi's input box with a real selection, cut/copy, undo and redo, painted in the theme's colors.
 //
 // Hooks only what Editor already exposes at runtime (state, undoStack, pushUndoSnapshot,
-// buildVisualLineMap, moveCursor, ...). They are TypeScript-private in pi-tui, so they are
+// getVisualLayout, moveCursor, ...). They are TypeScript-private in pi-tui, so they are
 // reached through `any`; `probeEditor` checks them once and the feature stays off if any
 // is missing.
 
@@ -71,7 +71,7 @@ const REQUIRED_METHODS = [
 	"pushUndoSnapshot",
 	"undo",
 	"submitValue",
-	"buildVisualLineMap",
+	"getVisualLayout",
 	"moveCursor",
 	"moveToLineStart",
 	"moveToLineEnd",
@@ -412,7 +412,7 @@ export class TrueEditEditor extends BaseEditor {
 
 	private visualLines(): VisualLine[] {
 		const e = any(this);
-		return e.buildVisualLineMap(e.lastWidth);
+		return e.getVisualLayout(e.lastWidth).rows;
 	}
 
 	/**

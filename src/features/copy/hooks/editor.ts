@@ -1,11 +1,12 @@
 /**
  * Editor hook: record soft-wrap provenance for the input box.
  *
- * The wrap structure is taken from what `layoutText` actually returned for the
- * frame being rendered — the patched layoutText keeps its behaviour and only
- * stores the result (pi 1.9.0's layout lines carry the chunk text; the source
- * indices are recovered by slicing the logical line, which is enough to know
- * where the wrapper broke and what whitespace it dropped). pi-tui's private
+ * The wrap structure is taken from what `getVisualLayout` actually returned
+ * for the frame being rendered — the patched getVisualLayout keeps its
+ * behaviour and only stores the rows (pi 1.11 replaced `layoutText` with
+ * `getVisualLayout`, whose `.rows` carry the chunk text; the source indices
+ * are recovered by slicing the logical line, which is enough to know where the
+ * wrapper broke and what whitespace it dropped). pi-tui's private
  * `wordWrapLine` is never called: it is not exported from the package index,
  * and re-running it would make the extension depend on the wrapper staying
  * bit-identical instead of on the rows pi rendered.
@@ -31,7 +32,7 @@ interface LayoutCapture {
   lines: Array<{ text?: unknown }>;
 }
 
-/** Last layoutText result per editor: set in render(), consumed once. */
+/** Last getVisualLayout rows per editor: set in render(), consumed once. */
 const captures = new WeakMap<object, LayoutCapture>();
 
 export function installEditorHooks(
@@ -42,12 +43,12 @@ export function installEditorHooks(
 ): void {
   const proto = classes.Editor.prototype;
 
-  patch(proto, "layoutText", (original) => function (this: any, width: number) {
+  patch(proto, "getVisualLayout", (original) => function (this: any, width: number) {
     const result = original.call(this, width);
     try {
-      if (Array.isArray(result)) captures.set(this, { width, lines: result });
+      if (result && Array.isArray(result.rows)) captures.set(this, { width, lines: result.rows });
     } catch {
-      // Failure policy: layoutText must return exactly what pi expects.
+      // Failure policy: getVisualLayout must return exactly what pi expects.
     }
     return result;
   });
@@ -91,7 +92,7 @@ function groupChunks(
   for (const raw of sourceLines) {
     const line = typeof raw === "string" ? raw : "";
     if (utils.visibleWidth(line) <= layoutWidth) {
-      // Fits on one row: layoutText copies the logical line verbatim.
+      // Fits on one row: getVisualLayout copies the logical line verbatim.
       const layoutLine = layoutLines[li];
       if (!layoutLine || layoutLine.text !== line) return null;
       chunks.push({ text: line.replace(/\s+$/, ""), joiner: null });

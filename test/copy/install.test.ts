@@ -54,10 +54,10 @@ test("verifyTargets reports an arity change", async () => {
   const clone = { ...host, classes: { ...host.classes } };
   clone.classes.Editor = class FakeEditor {
     render(_width: unknown) {}
-    layoutText(_a: unknown, _b: unknown) {}
+    getVisualLayout(_a: unknown, _b: unknown) {}
   };
   const reason = verifyTargets(clone as typeof host);
-  assert.match(reason ?? "", /Editor\.prototype\.layoutText arity changed/);
+  assert.match(reason ?? "", /Editor\.prototype\.getVisualLayout arity changed/);
 });
 
 test("install patches all hook targets and uninstall restores them", async () => {
@@ -71,7 +71,7 @@ test("install patches all hook targets and uninstall restores them", async () =>
     [host.classes.Markdown.prototype, "wrapCellText"],
     [host.classes.Text.prototype, "render"],
     [host.classes.Editor.prototype, "render"],
-    [host.classes.Editor.prototype, "layoutText"],
+    [host.classes.Editor.prototype, "getVisualLayout"],
     [host.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
   ] as Array<[Record<string, unknown>, string]>) {
     assert.ok(isPatched(proto, name), `${name} patched`);
@@ -84,7 +84,7 @@ test("install patches all hook targets and uninstall restores them", async () =>
     [host.classes.Markdown.prototype, "wrapCellText"],
     [host.classes.Text.prototype, "render"],
     [host.classes.Editor.prototype, "render"],
-    [host.classes.Editor.prototype, "layoutText"],
+    [host.classes.Editor.prototype, "getVisualLayout"],
     [host.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
   ] as Array<[Record<string, unknown>, string]>) {
     assert.ok(!isPatched(proto, name), `${name} restored`);

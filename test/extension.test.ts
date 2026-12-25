@@ -147,8 +147,8 @@ test("entry: a pi copy cannot hook warns once and leaves edit running", async ()
   await uninstallPiTrueCopy();
   const surface = await loadHost();
   const proto = surface.classes.Editor.prototype;
-  const original = proto.layoutText;
-  proto.layoutText = function (_a: unknown, _b: unknown) {};
+  const original = proto.getVisualLayout;
+  proto.getVisualLayout = function (_a: unknown, _b: unknown) {};
   await withAgentDir(async () => {
     try {
       const { api, handlers } = fakeApi();
@@ -156,13 +156,13 @@ test("entry: a pi copy cannot hook warns once and leaves edit running", async ()
       const { ctx, ui } = fakeCtx();
       await fire(handlers, "session_start", ctx);
       assert.deepEqual(ui.notices, [
-        [`pi-true: copy not supported on pi ${PI_VERSION}: missing Editor.prototype.layoutText`, "warning"],
+        [`pi-true: copy not supported on pi ${PI_VERSION}: missing Editor.prototype.getVisualLayout`, "warning"],
       ]);
       assert.equal(typeof ui.editor, "function", "edit started although copy is off");
       assert.ok(!isPatched(surface.classes.Text.prototype, "render"), "copy left pi untouched");
       await fire(handlers, "session_shutdown", ctx);
     } finally {
-      proto.layoutText = original;
+      proto.getVisualLayout = original;
       uninstallPiTrueCopy();
     }
   });
@@ -210,7 +210,7 @@ test("entry: a live TUI from another class turns copy off with one warning", asy
         [surface.classes.Markdown.prototype, "renderBlock"],
         [surface.classes.Text.prototype, "render"],
         [surface.classes.Editor.prototype, "render"],
-        [surface.classes.Editor.prototype, "layoutText"],
+        [surface.classes.Editor.prototype, "getVisualLayout"],
         [surface.classes.TuiAltScreen.prototype, "getActiveSelectionText"],
       ] as Array<[Record<string, unknown>, string]>) {
         assert.ok(!isPatched(proto, name), `${name} unpatched`);

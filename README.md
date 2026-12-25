@@ -12,7 +12,7 @@ No extra UI in the transcript. One settings panel turns either feature on or off
 
 [![ci](https://github.com/patternlover/pi-true/actions/workflows/ci.yml/badge.svg)](https://github.com/patternlover/pi-true/actions/workflows/ci.yml)
 
-Tested with pi 1.10.0 (2026-12-14; 0.1.0 and the 0.2.0 branch also on 1.9.1). Every release says which pi it was tested with; see
+Tested with pi 1.11.0 (2026-12-25; 0.1.0 and the 0.2.0 branch also on 1.9.1 and 1.10.0). Every release says which pi it was tested with; see
 [Releases](https://github.com/patternlover/pi-true/releases) and
 [How it is maintained](#how-it-is-maintained).
 
@@ -148,7 +148,7 @@ mode the Copy row says how copy works there and why, when it does not:
   active (regular mode: clipboard watcher, osascript)
 
   enter/space to change · escape/ctrl+c to cancel
- pi 1.10.0 · pi-true 0.2.0 · open with option+, or /true
+ pi 1.11.0 · pi-true 0.2.0 · open with option+, or /true
 ```
 
 A regular-mode session with no usable clipboard (§ Limitations) says
@@ -184,7 +184,7 @@ when pi builds the selection text, the record is consulted to rebuild the logica
 mode there is no selection to build: the same record is compared with the system clipboard instead
 (`text-resolve.ts`), and a recognised copy is written back through pi's own clipboard write. Patched
 internals: `Markdown.prototype.renderBlock` / `wrapCellText`, `Text.prototype.render`,
-`Editor.prototype.render` / `layoutText`, and — fullscreen only — on `TuiAltScreen.prototype`:
+`Editor.prototype.render` / `getVisualLayout`, and — fullscreen only — on `TuiAltScreen.prototype`:
 `getActiveSelectionText`, `getSelectionBounds`, `getSelectionColumns`, `getWordSelection`,
 `getLineSelection` (the last four shape the selection itself, so the highlight and the copied text
 agree). At `session_start` it checks that the live TUI is an instance of the class it patched —
