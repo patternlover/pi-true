@@ -135,7 +135,7 @@ function renderSpecsOf(surface: PiSurface): TargetSpec[] {
       proto: classes.Editor.prototype,
       methods: [
         ["render", 1],
-        ["layoutText", 1],
+        ["getVisualLayout", 1],
       ],
     },
   ];
@@ -304,7 +304,7 @@ export async function installPiTrueCopy(options: InstallOptions = {}): Promise<I
     track(surface.classes.Text.prototype, "render");
     installEditorHooks(surface.classes, record, surface.utils, options.onEditorTui);
     track(surface.classes.Editor.prototype, "render");
-    track(surface.classes.Editor.prototype, "layoutText");
+    track(surface.classes.Editor.prototype, "getVisualLayout");
   } catch (error) {
     // All-or-nothing: remove anything that got applied.
     for (const [target, name] of renderPatches.reverse()) unpatch(target, name);

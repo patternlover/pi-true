@@ -49,6 +49,13 @@ class Screen:
         # Reverse video per cell: how pi paints the selection highlight.
         self.reversed = [[False] * self.cols for _ in range(self.rows)]
 
+    def scroll_up(self) -> None:
+        """Scroll the screen up one row, as a terminal does on a line feed at the bottom."""
+        self.lines.pop(0)
+        self.lines.append([" "] * self.cols)
+        self.reversed.pop(0)
+        self.reversed.append([False] * self.cols)
+
     def put(self, ch: str) -> None:
         if 0 <= self.row < self.rows and 0 <= self.col < self.cols:
             self.lines[self.row][self.col] = ch
@@ -151,7 +158,10 @@ class Screen:
             if ch == "\r":
                 self.col = 0
             elif ch == "\n":
-                self.row = min(self.rows - 1, self.row + 1)
+                if self.row < self.rows - 1:
+                    self.row += 1
+                else:
+                    self.scroll_up()
             elif ch == "\b":
                 self.col = max(0, self.col - 1)
             elif ch >= " ":

@@ -1,7 +1,7 @@
 # pi-true — design
 
-Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13
-and 1.10.0 on 2026-12-14 (unit, integration and real-pi e2e).
+Verified against `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` 1.9.1 on 2026-12-13,
+1.10.0 on 2026-12-14 and 1.11.0 on 2026-12-25 (unit, integration and real-pi e2e).
 
 One pi package, two features: **copy** (a selection copies text, not screen rows — in fullscreen the
 selection is ours, in regular mode the clipboard is rewritten after the terminal copied) and **edit**
@@ -106,7 +106,7 @@ layouts). Both call the same function, which reads the live session.
 `ctx.ui.custom` with a `SettingsList` (`@earendil-works/pi-tui`), themed with
 `getSettingsListTheme()`. One row per feature, values `on`/`off`; the description of the selected row
 is its status: `active`, `off`, `off: <why start failed>`, or
-`not supported on pi <version>: missing <members>`. The last line carries `pi 1.10.0 · pi-true 0.2.0 · open with option+, or /true`.
+`not supported on pi <version>: missing <members>`. The last line carries `pi 1.11.0 · pi-true 0.2.0 · open with option+, or /true`.
 Enter/space cycles on/off: the runner stops or starts the feature at once, updates the row, and writes
 the preferences file. Escape closes. The command is registered once; its handler reads the live
 session, so a reload or a new session does not stale it. No other UI anywhere.
@@ -150,7 +150,7 @@ Hook points (all private, all checked before install):
 | `Markdown.prototype.wrapCellText` (arity 2) | during `renderTable`: column widths and cell source text |
 | `Text.prototype.render` (arity 1) | wrap pairs, as above |
 | `Editor.prototype.render` (arity 1) | wrap pairs for the input box, derived from the layout lines captured below; also hands the live TUI to the feature (mode changes) |
-| `Editor.prototype.layoutText` (arity 1) | capture only: stores the layout lines the renderer just produced, so wrap pairs come from what pi laid out, not from re-running the wrapper |
+| `Editor.prototype.getVisualLayout` (arity 1) | capture only: stores the layout rows the renderer just produced, so wrap pairs come from what pi laid out, not from re-running the wrapper |
 | `TuiAltScreen.prototype.getActiveSelectionText` | replaced: copy the selection plan (one cell or a rectangle of cells); fall back to rebuilding text from selected rows, then to the original for unrecorded rows |
 | `TuiAltScreen.prototype.getWordSelection` (arity 1) | replaced for recorded cells: a double click selects the whole cell |
 | `TuiAltScreen.prototype.getLineSelection` (arity 1) | replaced for recorded table rows: a triple click selects the whole row |
@@ -164,9 +164,9 @@ uses — so the extension never touches pi-tui's layout internals to find out wh
 Every derived row is compared against the row pi actually rendered: any mismatch means nothing is
 recorded for that block, so the copy stays pi's.
 
-Editor wrap pairs: `layoutText` returns one entry per visual row carrying the chunk text (the
-source indices of pi 1.9.0's `wordWrapLine` do not survive into the layout lines). The hook
-therefore rebuilds the grouping by slicing the logical line: each layout row is a contiguous
+Editor wrap pairs: `getVisualLayout` returns `{ rows }`, one entry per visual row carrying the
+chunk text (`getVisualLayout` replaced `layoutText` in pi 1.11; its rows' source indices are not
+used). The hook therefore rebuilds the grouping by slicing the logical line: each layout row is a contiguous
 slice of it, in order, and the whitespace between consecutive slices is the joiner the wrapper
 dropped. A trailing whitespace-only chunk is attached only when its text matches exactly; when
 the row count or the slicing does not line up, nothing is recorded.
@@ -304,7 +304,7 @@ warning.
   color and pi's setting. herdr 0.9.5 has no per-pane cursor color, so inside it the bar takes the
   terminal's `cursor-color`.
 - The editor reaches Editor members that are private in the TypeScript types (`state`, `undoStack`,
-  `buildVisualLineMap`, ...). The prototype ones are the feature probe; the instance ones are checked
+  `getVisualLayout`, ...). The prototype ones are the feature probe; the instance ones are checked
   on the first editor pi builds, which restores the default editor and warns once if any is missing.
 - Paste (`alt+v`): calls pi's own paste action (`onPasteImage`, bound to `app.clipboard.pasteImage`:
   files on macOS, images, text), so it pastes what `ctrl+v` would. pi inserts that through
